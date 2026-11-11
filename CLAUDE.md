@@ -1,0 +1,79 @@
+# Auditor Fiscal
+
+Sistema web (Nuxt 3, SPA + SSR) para auditoria/correção de tributação de produtos (ICMS/ST e NCM) a partir de planilhas Excel e XMLs de NF-e, e para cadastro/atualização em lote no ERP **Siafw** (banco Firebird) através de uma API externa.
+
+Idioma do projeto: **português (pt-BR)** — código, mensagens de UI, erros e commits.
+
+## Comandos
+
+```bash
+npm run dev              # servidor de desenvolvimento (http://localhost:3000)
+npm run build            # build de produção
+npm test                 # vitest run (todos os testes)
+npm run test:watch       # vitest em modo watch
+npm run test:coverage    # cobertura v8 (reporter "tree")
+npx vitest run tests/unit/controllers/models/password.spec.ts   # um arquivo
+npm run migrations:create -- <nome>   # nova migration (node-pg-migrate)
+npm run migrations:up                 # aplica migrations usando .env
+```
+
+Variáveis de ambiente (`.env`, não versionado; modelo em [.env.example](.env.example)): só `DATABASE_URL` (PostgreSQL), lida pelo app em [infra/env.ts](infra/env.ts) (lança erro se faltar) e pelo CLI do node-pg-migrate (padrão `--database-url-var`). **Atenção:** o `.env` local aponta para um banco Neon de staging; não rode `migrations:up` nem testes de integração contra ele sem querer.
+
+## Stack
+
+- Nuxt 3.21 / Vue 3 / TypeScript, Pinia (setup stores), Vuetify (`vuetify-nuxt-module`, tema escuro `customTheme`) + Tailwind
+- `vue3-toastify` exposto como `$toast` via [plugins/toast.ts](plugins/toast.ts)
+- PostgreSQL via `pg` (Pool) + `node-pg-migrate` 9 (carrega migrations via jiti, por isso `exports.up` CommonJS funciona com `"type": "module"`; a v8 quebrava); senhas com `bcrypt`; validação com `zod` 4
+- Excel: `read-excel-file` / `write-excel-file`; XML: `fast-xml-parser`; similaridade textual: `string-similarity`
+- Testes: Vitest 4 + `@nuxt/test-utils` 4 + happy-dom + `@vue/test-utils`
+
+## Arquitetura
+
+Estrutura padrão do Nuxt com auto-import (composables, utils, stores, components não precisam de `import`).
+
+### Backend (Nitro, `server/`)
+- Rotas por arquivo em [server/api/v1/](server/api/v1/) (padrão do projeto expedição):
+  - `POST /login` (pública) · `DELETE /logout` (pública, idempotente) · `GET /user` (usuário da sessão + `features`) · `POST /users` (exige permissão `adm_site`)
+- [server/middleware/auth.ts](server/middleware/auth.ts): **todo** caminho `/api/*` exige sessão, exceto `ROTAS_PUBLICAS` em [server/utils/auth.ts](server/utils/auth.ts) (método + caminho exato; o caminho é decodificado e comparado em minúsculas, então na dúvida exige sessão). Popula `event.context.auth = { userId, sessionId, features }`. Rota nova pública precisa entrar em `ROTAS_PUBLICAS`.
+- [server/utils/http.ts](server/utils/http.ts): `usuarioLogado` (401), `exigirPermissao(event, ...)` (403), `validar(schema, dados)` (zod, 400 com `data.erros`), `comErrosDeNegocio(acao)` (traduz `ValidationError`/`UnauthorizedError`/`NotFoundError` para 400/401/404 com `data.action`; erro desconhecido vira 500 genérico e é logado). Handlers sempre lançam `createError` ou passam por `comErrosDeNegocio`.
+- Sessão: cookie httpOnly `session_id` (SameSite=Lax, 12h, [server/utils/sessao.ts](server/utils/sessao.ts)). [models/session.ts](models/session.ts) `findOneValidAndRenew` valida e renova numa só query: expira com 12h de inatividade e grava no banco no máximo 1x/min (`updated_at`); quando renova, o middleware reenvia o cookie.
+- Permissões: coluna `users.features` (varchar[]), constantes em `PERMISSOES` ([utils/constants.ts](utils/constants.ts)), conferidas no banco a cada request. Para conceder: `UPDATE users SET features = array_append(features, 'adm_site') WHERE email = '<email>' AND NOT ('adm_site' = ANY(features));`
+- Arquivos de servidor importam do `h3` explicitamente (não dependem de auto-import) para poderem ser testados num app h3 puro.
+- Schemas zod em [server/schemas/](server/schemas/).
+- [server/middleware/log.ts](server/middleware/log.ts): loga método + URL de cada request (roda depois do `auth`, por ordem alfabética, então requests barrados com 401 não são logados).
+- Camadas fora de `server/` (importadas com `~/`):
+  - [models/](models/) — regras de domínio + SQL cru: `user` (email duplicado vira `ValidationError`), `session` (token 96 hex, 12h deslizantes), `authentication`, `password` (bcrypt, 10 salt rounds).
+  - [infra/database.ts](infra/database.ts) — `query(sql, params)` sobre um Pool criado no carregamento do módulo (importar o módulo já conecta/lê env).
+  - [infra/errors.ts](infra/errors.ts) — erros customizados `ValidationError` (400), `UnauthorizedError` (401), `NotFoundError` (404), `InternalServerError` (500), todos com `action` e `toJSON()`.
+  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens` (CommonJS `exports.up`).
+- [interface/](interface/) — tipos TS compartilhados (user, produto, anexo, recurso).
+
+### Frontend
+- Páginas ([pages/](pages/)):
+  - `/` — home com atalhos; `/login` (layout `public`)
+  - `/corrigir-icms` — cruza Anexo 1 de ST da SEFAZ (colunas fixas) com base de produtos; classifica por prefixo de NCM (4–8 dígitos) e gera CST/CSOSN/CFOP/ICMS para Simples ou regime normal ([utils/comparacao.ts](utils/comparacao.ts) `compararNcm`/`compararProdutos`)
+  - `/corrigir-ncm` — sugere NCM por similaridade de descrição (`corrigirProduto`, limiares 0.4/0.45)
+  - `/importar-xml` — lê XMLs de NF-e (`nfeProc.NFe.infNFe.det`) e exporta base de produtos ([utils/xmlParser.ts](utils/xmlParser.ts), [composables/useXml.ts](composables/useXml.ts), [components/XmlReader.vue](components/XmlReader.vue))
+  - `/siafw/cadastrar`, `/siafw/atualizar` — importa Excel (1ª linha = nomes de colunas do Firebird) e envia em blocos de 200 para a API Firebird
+- Auth no cliente: [middleware/auth.ts](middleware/auth.ts) (usado via `definePageMeta({ middleware: "auth" })`) chama `useUser().fetchUserData()` e redireciona para `/login` se a rota está em `protectedRoutes`.
+- Stores: [stores/MainStore.ts](stores/MainStore.ts) (loading, estado do Excel/payload Siafw, `contexto` computado que mapeia `produtos→DSIAF006`, `clientes→DSIAF010`, `fornecedores→DSIAF009` com colunas permitidas) e [stores/UserStore.ts](stores/UserStore.ts).
+- Composables: `useApiFDB` (status/insert/update na API Firebird), `useRecurso` (validação de colunas), `useLogin`, `useUser`, `useXml`, `useCurrentTime`.
+
+### Dependência externa: API Firebird
+Serviço separado (não está neste repo) em `http://localhost:2610` (`/status`, `/inserir/:recurso`, `/atualizar/:recurso`). O front exige que `/status` retorne `version === apiFdbCurrentVersion` (hoje `"2.5.0"`, em [utils/constants.ts](utils/constants.ts)); ao mudar a versão do contrato, atualize essa constante (e a `version` do package.json acompanha).
+
+## Testes
+
+- Config: [vitest.config.ts](vitest.config.ts) usa `defineVitestConfig`, ambiente padrão `nuxt` (happy-dom), `globals: true` (sem importar `describe/test/expect/vi`; tipos via `vitest/globals` no [tsconfig.json](tsconfig.json)). `.nuxtrc` habilita `setups.@nuxt/test-utils`.
+- Testes puros de servidor/modelo devem declarar `// @vitest-environment node` no topo (ex.: bcrypt nativo).
+- Layout: `tests/unit/models`, `tests/unit/server` e `tests/integration/api/...`, arquivos `*.spec.ts`, descrições em português.
+- Models: mockar `~/infra/database` (`vi.mock("~/infra/database", () => ({ query: vi.fn() }))`), porque importar o módulo real cria o Pool e exige `DATABASE_URL`.
+- Rotas: [tests/unit/server/rotas.spec.ts](tests/unit/server/rotas.spec.ts) monta um app h3 (`createApp` + middleware + `createRouter`) e chama via `toWebHandler(app)(new Request(...))`, com os models mockados. O h3 puro não serializa `message` no corpo do erro (o Nitro serializa); confira `status`/`data`.
+- Mock de módulo: `vi.mock("bcrypt", { spy: true })` + `vi.mocked(fn).mockRejectedValueOnce(...)`. Coloque `vi.mock` no topo do arquivo (é hoisted; dentro de `test` gera warning e virará erro).
+- Testes de integração da API dependem de servidor + PostgreSQL rodando (ainda não há setup/orquestração para isso).
+
+## Convenções
+
+- Conventional Commits em português (`feat:`, `fix:`, `chore:`, `style:`, `refactor:`), PRs a partir de branches de feature para `main`.
+- Formatação: Prettier (aspas duplas, ponto e vírgula, trailing comma) + `.editorconfig` (2 espaços).
+- Respostas de erro da API seguem o formato `{ name, message, action, status_code }` de `infra/errors.ts`.
