@@ -7,7 +7,8 @@ Idioma do projeto: **português (pt-BR)** — código, mensagens de UI, erros e 
 ## Comandos
 
 ```bash
-npm run dev              # servidor de desenvolvimento (http://localhost:3000)
+npm run dev              # fluxo completo: verifica .env → sobe Postgres → migrations → seed admin → nuxt dev (:3000)
+npm run dev:nuxt         # só o nuxt dev (banco já no ar)
 npm run build            # build de produção
 npm test                 # vitest run (todos os testes)
 npm run test:watch       # vitest em modo watch
@@ -25,7 +26,9 @@ npm run seed:admin[:homolog|:producao]      # cria o administrador (adm_site + f
 - **Local** (`.env`, padrão do `npm run dev`): [infra/compose.yaml](infra/compose.yaml), container `postgres-auditor`, `postgres:18-alpine3.22`, banco `auditor_local`, porta **5433** (a 5432 é do projeto expedição), usuário/senha `auditor`/`auditor_local`, volume nomeado. O compose fixa `name: auditor-fiscal` para não colidir com o compose do expedição (que também fica em `infra/`).
 - **Staging** (`.env.homolog`) e **produção** (`.env.producao`): Neon. Não rode migrations, seeds ou testes contra eles sem pedido explícito.
 - Todos os `.env*` são ignorados pelo git; o modelo é o [.env.example](.env.example). Variáveis: `DATABASE_URL` (lida pelo app em [infra/env.ts](infra/env.ts), que lança erro se faltar, e pelo node-pg-migrate) e `SEED_NOME`/`SEED_EMAIL`/`SEED_SENHA` (seed).
-- [infra/seed-admin.js](infra/seed-admin.js) (JS puro, roda com `node`): no banco local cria ou atualiza o usuário; fora do localhost só roda se ainda **não existir nenhum** `adm_site` (serve para criar o primeiro administrador de um banco novo). Variáveis do shell têm precedência sobre o arquivo `.env`.
+- `npm run dev` começa por [infra/verificar-env.js](infra/verificar-env.js): sem `.env`, ou com `DATABASE_URL`/`SEED_NOME`/`SEED_EMAIL`/`SEED_SENHA` vazios ou inválidos, falha listando tudo o que falta **antes** de subir o Docker (não há credenciais padrão). No Ctrl+C o banco **continua de pé** (decisão do usuário; diferente do expedição, que para o container); `services:stop` para.
+- Validação e carga dos `.env` dos scripts ficam em [infra/ambiente.js](infra/ambiente.js) (`arquivoDoArgv`, `carregarEnv`, `errosDoAmbiente`, `exigirAmbiente`), usado pelo `verificar-env` e pelo seed.
+- [infra/seed-admin.js](infra/seed-admin.js) (JS puro, roda com `node`): no banco local cria ou atualiza o usuário (roda a cada `npm run dev`); fora do localhost só roda se ainda **não existir nenhum** `adm_site` (serve para criar o primeiro administrador de um banco novo). Variáveis do shell têm precedência sobre o arquivo `.env`.
 
 ## Stack
 
@@ -78,7 +81,7 @@ Serviço separado (não está neste repo) em `http://localhost:2610` (`/status`,
 
 - Config: [vitest.config.ts](vitest.config.ts) usa `defineVitestConfig`, ambiente padrão `nuxt` (happy-dom), `globals: true` (sem importar `describe/test/expect/vi`; tipos via `vitest/globals` no [tsconfig.json](tsconfig.json)). `.nuxtrc` habilita `setups.@nuxt/test-utils`.
 - Testes puros de servidor/modelo devem declarar `// @vitest-environment node` no topo (ex.: bcrypt nativo).
-- Layout: `tests/unit/{models,server,utils,pages}` e `tests/integration/api/...`, arquivos `*.spec.ts`, descrições em português.
+- Layout: `tests/unit/{models,server,utils,pages,infra}` e `tests/integration/api/...`, arquivos `*.spec.ts`, descrições em português.
 - Componentes/páginas: `mountSuspended` de `@nuxt/test-utils/runtime` no ambiente nuxt padrão (Vuetify e Pinia funcionam); prepare o estado com `useUserStore()` e use a opção `route` para query string.
 - Models: mockar `~/infra/database` (`vi.mock("~/infra/database", () => ({ query: vi.fn() }))`), porque importar o módulo real cria o Pool e exige `DATABASE_URL`.
 - Rotas: [tests/unit/server/rotas.spec.ts](tests/unit/server/rotas.spec.ts) monta um app h3 (`createApp` + middleware + `createRouter`) e chama via `toWebHandler(app)(new Request(...))`, com os models mockados. O h3 puro não serializa `message` no corpo do erro (o Nitro serializa); confira `status`/`data`.
