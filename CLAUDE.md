@@ -20,7 +20,10 @@ npm run services:down      # remove o container E APAGA os dados locais
 npm run migrations:create -- <nome>   # nova migration (node-pg-migrate)
 npm run migrations:up[:homolog|:producao]   # aplica migrations (.env | .env.homolog | .env.producao)
 npm run seed:admin[:homolog|:producao]      # cria o administrador (adm_site + fiscal)
+npm run ncm:importar[:homolog|:producao] [-- arquivo.json]   # importa a Tabela NCM do Siscomex
 ```
+
+**Não rode `nuxt build` com o `npm run dev` do usuário no ar**: os dois usam a pasta `.nuxt`, e o build quebra o dev em execução.
 
 ### Bancos e ambientes
 - **Local** (`.env`, padrão do `npm run dev`): [infra/compose.yaml](infra/compose.yaml), container `postgres-auditor`, `postgres:18-alpine3.22`, banco `auditor_local`, porta **5433** (a 5432 é do projeto expedição), usuário/senha `auditor`/`auditor_local`, volume nomeado. O compose fixa `name: auditor-fiscal` para não colidir com o compose do expedição (que também fica em `infra/`).
@@ -56,14 +59,21 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
   - [models/](models/) — regras de domínio + SQL cru: `user` (email duplicado vira `ValidationError`), `session` (token 96 hex, 12h deslizantes), `authentication`, `password` (bcrypt, 10 salt rounds).
   - [infra/database.ts](infra/database.ts) — `query(sql, params)` sobre um Pool criado no carregamento do módulo (importar o módulo já conecta/lê env).
   - [infra/errors.ts](infra/errors.ts) — erros customizados `ValidationError` (400), `UnauthorizedError` (401), `NotFoundError` (404), `InternalServerError` (500), todos com `action` e `toJSON()`.
-  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens` (CommonJS `exports.up`).
+  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens`, `ncm_versoes` e `ncm` (CommonJS `exports.up`).
+  - Tabela NCM: [infra/importar-ncm.js](infra/importar-ncm.js) lê o JSON do Siscomex ([infra/ncm-tabela.js](infra/ncm-tabela.js) monta o caminho completo da hierarquia, porque muitas folhas se chamam só "Outros") e grava uma **versão** (`ncm_versoes`, só uma `ativa`). É idempotente pela vigência + ato; sem argumento, usa o `assets/Tabela_NCM_*.json` mais recente; no `npm run dev` roda com `--opcional`. [models/ncm.ts](models/ncm.ts) guarda em memória os códigos de 8 dígitos vigentes da versão ativa e recarrega quando outra versão é ativada.
+  - `assets/` guarda arquivos de trabalho **não versionados** (planilhas de clientes, tabela do Siscomex).
 - [interface/](interface/) — tipos TS compartilhados (user, produto, anexo, recurso).
 
 ### Frontend
 - Páginas ([pages/](pages/)):
   - `/` — home pública com login embutido ([components/LoginForm.vue](components/LoginForm.vue)): deslogado vê a apresentação e o formulário (com aviso se `?sessao=expirada`); logado vê as ferramentas (as fiscais só com a permissão `fiscal`). `/login` só redireciona para `/` mantendo a query.
   - `/corrigir-icms` — cruza Anexo 1 de ST da SEFAZ (colunas fixas) com base de produtos; classifica por prefixo de NCM (4–8 dígitos) e gera CST/CSOSN/CFOP/ICMS para Simples ou regime normal ([utils/comparacao.ts](utils/comparacao.ts) `compararNcm`/`compararProdutos`)
-  - `/corrigir-ncm` — sugere NCM por similaridade de descrição (`corrigirProduto`, limiares 0.4/0.45)
+  - `/validar-ncm` (permissão `fiscal`) — confere a planilha do Siafw (`PRO_COD`, `PRO_NOME`, `PRO_CF` pelo cabeçalho) contra a **Tabela NCM oficial**:
+    - situações: válido / corrigido automaticamente / corrigido manualmente / pendente; regras em [utils/ncm.ts](utils/ncm.ts) (`classificarNcm`)
+    - corrige sozinho só erro de digitação com **uma única** opção na mesma posição de 4 dígitos (zero à esquerda perdido, dígitos a mais, um faltando, um trocado); com mais de uma, lista candidatos para o usuário escolher (o código digitado é conferido em `GET /api/v1/ncm/:codigo`)
+    - **não sugere classificação**: comparar nome comercial com o texto legal acertou ~3% num teste com dados reais; um NCM válido pode ser a classificação errada
+    - relatório Excel com 3 abas (Resumo com vigência e ato da tabela, Produtos, Para o Siafw com `PRO_COD` numérico e `PRO_CF` em texto) via `montarRelatorio`
+  - `/corrigir-ncm` (antigo) — sugere NCM por similaridade de descrição contra uma base enviada pelo usuário (`corrigirProduto`, limiares 0.4/0.45)
   - `/importar-xml` — lê XMLs de NF-e (`nfeProc.NFe.infNFe.det`) e exporta base de produtos ([utils/xmlParser.ts](utils/xmlParser.ts), [composables/useXml.ts](composables/useXml.ts), [components/XmlReader.vue](components/XmlReader.vue))
   - `/siafw/cadastrar`, `/siafw/atualizar` — importa Excel (1ª linha = nomes de colunas do Firebird) e envia em blocos de 200 para a API Firebird
 - Auth no cliente: [middleware/auth.global.ts](middleware/auth.global.ts). **Toda página é privada**, exceto as com `definePageMeta({ publica: true })`; `permissao: ["fiscal"]` exige a permissão (tipos em [types/page-meta.d.ts](types/page-meta.d.ts); use string literal no `definePageMeta`). As regras ficam em funções puras em [utils/navegacao.ts](utils/navegacao.ts) (`decidirNavegacao`, `redirectSeguro` contra open redirect, `precisaRevalidar`):

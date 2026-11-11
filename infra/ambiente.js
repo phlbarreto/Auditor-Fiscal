@@ -68,6 +68,17 @@ export function exigirAmbiente(arquivo) {
   }
 }
 
+// Para scripts que só precisam do banco (ex.: importação da tabela NCM)
+export function exigirBanco(arquivo) {
+  try {
+    carregarEnv(arquivo);
+  } catch (error) {
+    sair(error.message);
+  }
+  const erro = errosDoAmbiente().find((e) => e.startsWith("DATABASE_URL"));
+  if (erro) sair(`${arquivo}: ${erro}`);
+}
+
 export function sair(mensagem) {
   console.error(`\n✖ ${mensagem}\n`);
   process.exit(1);

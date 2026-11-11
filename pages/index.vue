@@ -97,6 +97,11 @@
 
   const apresentacao = [
     {
+      titulo: "Validar NCM",
+      descricao: "Confere os NCMs com a Tabela NCM oficial do Siscomex e corrige erros",
+      icon: "mdi-shield-check",
+    },
+    {
       titulo: "Corrigir ICMS",
       descricao: "Cruza o Anexo 1 de ST da SEFAZ com sua base de produtos",
       icon: "mdi-file-compare",
@@ -119,6 +124,12 @@
   ];
 
   const routesFiscal = [
+    {
+      name: "Validar NCM",
+      link: ROUTES.app.validarNcm,
+      color: "primary",
+      icon: "mdi-arrow-top-right-thick",
+    },
     {
       name: "Corrigir ICMS",
       link: ROUTES.app.icms,

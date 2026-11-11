@@ -10,10 +10,13 @@ export const ROUTES = {
     fetchUser: `${apiBase}/user`,
     produtos: `${apiBase}/produtos`,
     apiFDBStatus: `${apiBase}/fdb/status`,
+    ncmValidar: `${apiBase}/ncm/validar`,
+    ncm: `${apiBase}/ncm`,
   },
   app: {
     icms: "/corrigir-icms",
     ncm: "/corrigir-ncm",
+    validarNcm: "/validar-ncm",
     xml: "/importar-xml",
     atualizarRecurso: "/siafw/atualizar",
     inserirRecurso: "/siafw/cadastrar",
