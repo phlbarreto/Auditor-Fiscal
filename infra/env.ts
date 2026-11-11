@@ -1,11 +1,11 @@
+// DATABASE_URL é a única variável de conexão: o app lê daqui e o CLI do
+// node-pg-migrate usa a mesma por padrão (--database-url-var DATABASE_URL)
 export function loadEnv() {
   const DATABASE_URL = process.env.DATABASE_URL;
   if (!DATABASE_URL) {
-    console.error("URL de conexão com o banco de dados indefinida!");
+    throw new Error("DATABASE_URL não definida: configure o .env (veja .env.example)");
   }
 
-  console.log('Env carregado com sucesso!');
-  
   return {
     DATABASE_URL,
   };
