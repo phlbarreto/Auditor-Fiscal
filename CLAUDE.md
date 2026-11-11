@@ -13,11 +13,19 @@ npm test                 # vitest run (todos os testes)
 npm run test:watch       # vitest em modo watch
 npm run test:coverage    # cobertura v8 (reporter "tree")
 npx vitest run tests/unit/controllers/models/password.spec.ts   # um arquivo
+npm run services:up        # sobe o Postgres local (docker, aguarda ficar saudável)
+npm run services:stop      # para o container (mantém os dados)
+npm run services:down      # remove o container E APAGA os dados locais
 npm run migrations:create -- <nome>   # nova migration (node-pg-migrate)
-npm run migrations:up                 # aplica migrations usando .env
+npm run migrations:up[:homolog|:producao]   # aplica migrations (.env | .env.homolog | .env.producao)
+npm run seed:admin[:homolog|:producao]      # cria o administrador (adm_site + fiscal)
 ```
 
-Variáveis de ambiente (`.env`, não versionado; modelo em [.env.example](.env.example)): só `DATABASE_URL` (PostgreSQL), lida pelo app em [infra/env.ts](infra/env.ts) (lança erro se faltar) e pelo CLI do node-pg-migrate (padrão `--database-url-var`). **Atenção:** o `.env` local aponta para um banco Neon de staging; não rode `migrations:up` nem testes de integração contra ele sem querer.
+### Bancos e ambientes
+- **Local** (`.env`, padrão do `npm run dev`): [infra/compose.yaml](infra/compose.yaml), container `postgres-auditor`, `postgres:18-alpine3.22`, banco `auditor_local`, porta **5433** (a 5432 é do projeto expedição), usuário/senha `auditor`/`auditor_local`, volume nomeado. O compose fixa `name: auditor-fiscal` para não colidir com o compose do expedição (que também fica em `infra/`).
+- **Staging** (`.env.homolog`) e **produção** (`.env.producao`): Neon. Não rode migrations, seeds ou testes contra eles sem pedido explícito.
+- Todos os `.env*` são ignorados pelo git; o modelo é o [.env.example](.env.example). Variáveis: `DATABASE_URL` (lida pelo app em [infra/env.ts](infra/env.ts), que lança erro se faltar, e pelo node-pg-migrate) e `SEED_NOME`/`SEED_EMAIL`/`SEED_SENHA` (seed).
+- [infra/seed-admin.js](infra/seed-admin.js) (JS puro, roda com `node`): no banco local cria ou atualiza o usuário; fora do localhost só roda se ainda **não existir nenhum** `adm_site` (serve para criar o primeiro administrador de um banco novo). Variáveis do shell têm precedência sobre o arquivo `.env`.
 
 ## Stack
 

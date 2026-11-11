@@ -9,11 +9,19 @@
     "generate": "nuxt generate",
     "preview": "nuxt preview",
     "postinstall": "nuxt prepare",
+    "services:up": "docker compose -f infra/compose.yaml up -d --wait",
+    "services:stop": "docker compose -f infra/compose.yaml stop",
+    "services:down": "docker compose -f infra/compose.yaml down -v",
     "test": "vitest run",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "migrations:create": "node-pg-migrate -m infra/migrations create",
-    "migrations:up": "node-pg-migrate -m infra/migrations --envPath .env up"
+    "migrations:up": "node-pg-migrate -m infra/migrations --envPath .env up",
+    "migrations:up:homolog": "node-pg-migrate -m infra/migrations --envPath .env.homolog up",
+    "migrations:up:producao": "node-pg-migrate -m infra/migrations --envPath .env.producao up",
+    "seed:admin": "node infra/seed-admin.js",
+    "seed:admin:homolog": "node infra/seed-admin.js --homolog",
+    "seed:admin:producao": "node infra/seed-admin.js --producao"
   },
   "dependencies": {
     "@nuxtjs/tailwindcss": "6.12.2",
