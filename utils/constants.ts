@@ -29,15 +29,9 @@ export const ROUTES = {
 export const PERMISSOES = {
   // Administração do site: cadastrar usuários
   admSite: "adm_site",
+  // Ferramentas fiscais: corrigir ICMS, corrigir NCM e importar XML
+  fiscal: "fiscal",
 } as const;
-
-export const protectedRoutes = [
-  "/corrigir-icms",
-  "/corrigir-ncm",
-  "/importar-xml",
-  "/siafw/cadastrar",
-  "/siafw/atualizar",
-];
 
 export const colunasProdutos = [
   "PRO_COD",

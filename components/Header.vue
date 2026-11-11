@@ -20,9 +20,6 @@
           </v-list>
         </v-menu>
       </div>
-      <div v-else>
-        <v-btn @click="goTo('/login')" variant="plain">Login</v-btn>
-      </div>
     </div>
   </header>
 </template>
@@ -37,12 +34,6 @@
   const goTo = (link: string) => {
     router.push(link);
   };
-
-  const { fetchUserData } = useUser();
-
-  onMounted(async () => {
-    await fetchUserData();
-  });
 
   const userMenu = [
     // { title: "Perfil", icon: "mdi-", action: goToProfile },

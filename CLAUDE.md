@@ -37,7 +37,7 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
 - [server/middleware/auth.ts](server/middleware/auth.ts): **todo** caminho `/api/*` exige sessão, exceto `ROTAS_PUBLICAS` em [server/utils/auth.ts](server/utils/auth.ts) (método + caminho exato; o caminho é decodificado e comparado em minúsculas, então na dúvida exige sessão). Popula `event.context.auth = { userId, sessionId, features }`. Rota nova pública precisa entrar em `ROTAS_PUBLICAS`.
 - [server/utils/http.ts](server/utils/http.ts): `usuarioLogado` (401), `exigirPermissao(event, ...)` (403), `validar(schema, dados)` (zod, 400 com `data.erros`), `comErrosDeNegocio(acao)` (traduz `ValidationError`/`UnauthorizedError`/`NotFoundError` para 400/401/404 com `data.action`; erro desconhecido vira 500 genérico e é logado). Handlers sempre lançam `createError` ou passam por `comErrosDeNegocio`.
 - Sessão: cookie httpOnly `session_id` (SameSite=Lax, 12h, [server/utils/sessao.ts](server/utils/sessao.ts)). [models/session.ts](models/session.ts) `findOneValidAndRenew` valida e renova numa só query: expira com 12h de inatividade e grava no banco no máximo 1x/min (`updated_at`); quando renova, o middleware reenvia o cookie.
-- Permissões: coluna `users.features` (varchar[]), constantes em `PERMISSOES` ([utils/constants.ts](utils/constants.ts)), conferidas no banco a cada request. Para conceder: `UPDATE users SET features = array_append(features, 'adm_site') WHERE email = '<email>' AND NOT ('adm_site' = ANY(features));`
+- Permissões: coluna `users.features` (varchar[]), constantes em `PERMISSOES` ([utils/constants.ts](utils/constants.ts)): `adm_site` (cadastrar usuários) e `fiscal` (ferramentas ICMS/NCM/XML). No servidor são conferidas no banco a cada request. Para conceder: `UPDATE users SET features = array_append(features, '<permissao>') WHERE email = '<email>' AND NOT ('<permissao>' = ANY(features));`
 - Arquivos de servidor importam do `h3` explicitamente (não dependem de auto-import) para poderem ser testados num app h3 puro.
 - Schemas zod em [server/schemas/](server/schemas/).
 - [server/middleware/log.ts](server/middleware/log.ts): loga método + URL de cada request (roda depois do `auth`, por ordem alfabética, então requests barrados com 401 não são logados).
@@ -50,12 +50,16 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
 
 ### Frontend
 - Páginas ([pages/](pages/)):
-  - `/` — home com atalhos; `/login` (layout `public`)
+  - `/` — home pública com login embutido ([components/LoginForm.vue](components/LoginForm.vue)): deslogado vê a apresentação e o formulário (com aviso se `?sessao=expirada`); logado vê as ferramentas (as fiscais só com a permissão `fiscal`). `/login` só redireciona para `/` mantendo a query.
   - `/corrigir-icms` — cruza Anexo 1 de ST da SEFAZ (colunas fixas) com base de produtos; classifica por prefixo de NCM (4–8 dígitos) e gera CST/CSOSN/CFOP/ICMS para Simples ou regime normal ([utils/comparacao.ts](utils/comparacao.ts) `compararNcm`/`compararProdutos`)
   - `/corrigir-ncm` — sugere NCM por similaridade de descrição (`corrigirProduto`, limiares 0.4/0.45)
   - `/importar-xml` — lê XMLs de NF-e (`nfeProc.NFe.infNFe.det`) e exporta base de produtos ([utils/xmlParser.ts](utils/xmlParser.ts), [composables/useXml.ts](composables/useXml.ts), [components/XmlReader.vue](components/XmlReader.vue))
   - `/siafw/cadastrar`, `/siafw/atualizar` — importa Excel (1ª linha = nomes de colunas do Firebird) e envia em blocos de 200 para a API Firebird
-- Auth no cliente: [middleware/auth.ts](middleware/auth.ts) (usado via `definePageMeta({ middleware: "auth" })`) chama `useUser().fetchUserData()` e redireciona para `/login` se a rota está em `protectedRoutes`.
+- Auth no cliente: [middleware/auth.global.ts](middleware/auth.global.ts). **Toda página é privada**, exceto as com `definePageMeta({ publica: true })`; `permissao: ["fiscal"]` exige a permissão (tipos em [types/page-meta.d.ts](types/page-meta.d.ts); use string literal no `definePageMeta`). As regras ficam em funções puras em [utils/navegacao.ts](utils/navegacao.ts) (`decidirNavegacao`, `redirectSeguro` contra open redirect, `precisaRevalidar`):
+  - deslogado → `/?redirect=<destino>`; sessão que caiu → também `&sessao=expirada`; sem permissão → `/`
+  - só 401 desloga; API fora do ar com usuário carregado segue (toast), sem usuário → erro 503
+  - revalida na navegação se a última validação tem mais de 5 min; `useUser` usa `useRequestFetch()` para repassar o cookie no SSR
+  - [plugins/manter-sessao.client.ts](plugins/manter-sessao.client.ts): "manter conectado", revalida a cada 10 min com a aba visível (as ferramentas Excel/XML não chamam a API)
 - Stores: [stores/MainStore.ts](stores/MainStore.ts) (loading, estado do Excel/payload Siafw, `contexto` computado que mapeia `produtos→DSIAF006`, `clientes→DSIAF010`, `fornecedores→DSIAF009` com colunas permitidas) e [stores/UserStore.ts](stores/UserStore.ts).
 - Composables: `useApiFDB` (status/insert/update na API Firebird), `useRecurso` (validação de colunas), `useLogin`, `useUser`, `useXml`, `useCurrentTime`.
 
@@ -66,7 +70,8 @@ Serviço separado (não está neste repo) em `http://localhost:2610` (`/status`,
 
 - Config: [vitest.config.ts](vitest.config.ts) usa `defineVitestConfig`, ambiente padrão `nuxt` (happy-dom), `globals: true` (sem importar `describe/test/expect/vi`; tipos via `vitest/globals` no [tsconfig.json](tsconfig.json)). `.nuxtrc` habilita `setups.@nuxt/test-utils`.
 - Testes puros de servidor/modelo devem declarar `// @vitest-environment node` no topo (ex.: bcrypt nativo).
-- Layout: `tests/unit/models`, `tests/unit/server` e `tests/integration/api/...`, arquivos `*.spec.ts`, descrições em português.
+- Layout: `tests/unit/{models,server,utils,pages}` e `tests/integration/api/...`, arquivos `*.spec.ts`, descrições em português.
+- Componentes/páginas: `mountSuspended` de `@nuxt/test-utils/runtime` no ambiente nuxt padrão (Vuetify e Pinia funcionam); prepare o estado com `useUserStore()` e use a opção `route` para query string.
 - Models: mockar `~/infra/database` (`vi.mock("~/infra/database", () => ({ query: vi.fn() }))`), porque importar o módulo real cria o Pool e exige `DATABASE_URL`.
 - Rotas: [tests/unit/server/rotas.spec.ts](tests/unit/server/rotas.spec.ts) monta um app h3 (`createApp` + middleware + `createRouter`) e chama via `toWebHandler(app)(new Request(...))`, com os models mockados. O h3 puro não serializa `message` no corpo do erro (o Nitro serializa); confira `status`/`data`.
 - Mock de módulo: `vi.mock("bcrypt", { spy: true })` + `vi.mocked(fn).mockRejectedValueOnce(...)`. Coloque `vi.mock` no topo do arquivo (é hoisted; dentro de `test` gera warning e virará erro).

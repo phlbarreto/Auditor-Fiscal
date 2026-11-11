@@ -3,6 +3,6 @@
 </template>
 <script setup lang="ts">
   definePageMeta({
-    middleware: "auth",
+    permissao: ["fiscal"], // PERMISSOES.fiscal
   });
 </script>

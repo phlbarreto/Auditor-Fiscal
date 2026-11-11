@@ -87,7 +87,7 @@
 
 <script setup lang="ts">
   definePageMeta({
-    middleware: "auth",
+    permissao: ["fiscal"], // PERMISSOES.fiscal
   });
   import type { BaseNcm, ProdutoCorrigidoNcm } from "~/interface/produto";
   const { currentTime } = useCurrentTime();

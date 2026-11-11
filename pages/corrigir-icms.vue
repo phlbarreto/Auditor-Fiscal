@@ -140,7 +140,7 @@
 
 <script setup lang="ts">
   definePageMeta({
-    middleware: "auth",
+    permissao: ["fiscal"], // PERMISSOES.fiscal
   });
   import type { Produto, ProdutoCorrigido } from "~/interface/produto";
 
