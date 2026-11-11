@@ -11,14 +11,6 @@ export const ROUTES = {
     produtos: `${apiBase}/produtos`,
     apiFDBStatus: `${apiBase}/fdb/status`,
   },
-  url: {
-    users: "/users",
-    login: "/login",
-    logout: "/logout",
-    user: "/user",
-    produtos: "/produtos",
-    apiFDBStatus: "/fdb/status",
-  },
   app: {
     icms: "/corrigir-icms",
     ncm: "/corrigir-ncm",
@@ -32,6 +24,12 @@ export const ROUTES = {
     inserirRecurso: `${apiFDBUrl}/inserir`,
   },
 };
+
+// Permissões (coluna users.features)
+export const PERMISSOES = {
+  // Administração do site: cadastrar usuários
+  admSite: "adm_site",
+} as const;
 
 export const protectedRoutes = [
   "/corrigir-icms",
