@@ -23,7 +23,9 @@ logs
 .env.*
 !.env.example
 
-# Dados de trabalho (planilhas de clientes e Tabela NCM do Siscomex): não versionar
+# Dados de trabalho (planilhas e XMLs de clientes, Tabela NCM do Siscomex): não versionar
 /assets/*.xlsx
 /assets/*.xls
 /assets/*.json
+/assets/*.xml
+/assets/xml/

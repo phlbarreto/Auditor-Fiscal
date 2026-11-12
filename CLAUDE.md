@@ -47,7 +47,7 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
 
 ### Backend (Nitro, `server/`)
 - Rotas por arquivo em [server/api/v1/](server/api/v1/) (padrão do projeto expedição):
-  - `POST /login` (pública) · `DELETE /logout` (pública, idempotente) · `GET /user` (usuário da sessão + `features`) · `POST /users` (exige permissão `adm_site`)
+  - `POST /login` (pública) · `DELETE /logout` (pública, idempotente) · `GET /user` (usuário da sessão + `features`) · `POST /users` (exige permissão `adm_site`) · `POST /ncm/validar`, `GET /ncm/:codigo`, `POST /nfe/importar`, `GET /nfe/resumo` (permissão `fiscal`)
 - [server/middleware/auth.ts](server/middleware/auth.ts): **todo** caminho `/api/*` exige sessão, exceto `ROTAS_PUBLICAS` em [server/utils/auth.ts](server/utils/auth.ts) (método + caminho exato; o caminho é decodificado e comparado em minúsculas, então na dúvida exige sessão). Popula `event.context.auth = { userId, sessionId, features }`. Rota nova pública precisa entrar em `ROTAS_PUBLICAS`.
 - [server/utils/http.ts](server/utils/http.ts): `usuarioLogado` (401), `exigirPermissao(event, ...)` (403), `validar(schema, dados)` (zod, 400 com `data.erros`), `comErrosDeNegocio(acao)` (traduz `ValidationError`/`UnauthorizedError`/`NotFoundError` para 400/401/404 com `data.action`; erro desconhecido vira 500 genérico e é logado). Handlers sempre lançam `createError` ou passam por `comErrosDeNegocio`.
 - Sessão: cookie httpOnly `session_id` (SameSite=Lax, 12h, [server/utils/sessao.ts](server/utils/sessao.ts)). [models/session.ts](models/session.ts) `findOneValidAndRenew` valida e renova numa só query: expira com 12h de inatividade e grava no banco no máximo 1x/min (`updated_at`); quando renova, o middleware reenvia o cookie.
@@ -59,7 +59,7 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
   - [models/](models/) — regras de domínio + SQL cru: `user` (email duplicado vira `ValidationError`), `session` (token 96 hex, 12h deslizantes), `authentication`, `password` (bcrypt, 10 salt rounds).
   - [infra/database.ts](infra/database.ts) — `query(sql, params)` sobre um Pool criado no carregamento do módulo (importar o módulo já conecta/lê env).
   - [infra/errors.ts](infra/errors.ts) — erros customizados `ValidationError` (400), `UnauthorizedError` (401), `NotFoundError` (404), `InternalServerError` (500), todos com `action` e `toJSON()`.
-  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens`, `ncm_versoes` e `ncm` (CommonJS `exports.up`).
+  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens`, `ncm_versoes`, `ncm`, `nfe_notas` e `nfe_itens` (CommonJS `exports.up`).
   - Tabela NCM: [infra/importar-ncm.js](infra/importar-ncm.js) lê o JSON do Siscomex ([infra/ncm-tabela.js](infra/ncm-tabela.js) monta o caminho completo da hierarquia, porque muitas folhas se chamam só "Outros") e grava uma **versão** (`ncm_versoes`, só uma `ativa`). É idempotente pela vigência + ato; sem argumento, usa o `assets/Tabela_NCM_*.json` mais recente; no `npm run dev` roda com `--opcional`. [models/ncm.ts](models/ncm.ts) guarda em memória os códigos de 8 dígitos vigentes da versão ativa e recarrega quando outra versão é ativada.
   - `assets/` guarda arquivos de trabalho **não versionados** (planilhas de clientes, tabela do Siscomex).
 - [interface/](interface/) — tipos TS compartilhados (user, produto, anexo, recurso).
@@ -74,7 +74,10 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
     - **não sugere classificação**: comparar nome comercial com o texto legal acertou ~3% num teste com dados reais; um NCM válido pode ser a classificação errada
     - relatório Excel com 3 abas (Resumo com vigência e ato da tabela, Produtos, Para o Siafw com `PRO_COD` numérico e `PRO_CF` em texto) via `montarRelatorio`
   - `/corrigir-ncm` (antigo) — sugere NCM por similaridade de descrição contra uma base enviada pelo usuário (`corrigirProduto`, limiares 0.4/0.45)
-  - `/importar-xml` — lê XMLs de NF-e (`nfeProc.NFe.infNFe.det`) e exporta base de produtos ([utils/xmlParser.ts](utils/xmlParser.ts), [composables/useXml.ts](composables/useXml.ts), [components/XmlReader.vue](components/XmlReader.vue))
+  - `/importar-xml` (permissão `fiscal`) — monta a **base de produtos de fornecedores** a partir dos XMLs de NF-e de entrada (referência de NCM para auditar o cadastro do cliente):
+    - leitura no navegador por [utils/nfe.ts](utils/nfe.ts) `lerNfe` (função pura, reaproveitável no servidor): **tudo como texto** (número apagaria o zero à esquerda do NCM/EAN/código); só NF-e modelo 55 autorizada (cStat 100/150), produção; eventos, NFC-e, XML sem protocolo são ignorados com motivo
+    - CNPJ do cliente = destinatário mais frequente (`listarDestinatarios`, trocável na tela); `separarDoCliente` descarta notas emitidas pelo próprio cliente (o NCM delas vem do cadastro auditado) e as de outro destinatário; sem entidade `empresas` (o `destinatario_documento` fica gravado)
+    - marca itens com NCM fora da Tabela NCM vigente (via `/ncm/validar`); salva em blocos de 100 em `POST /nfe/importar` ([models/nfe.ts](models/nfe.ts): um único SQL com CTE, `ON CONFLICT (chave) DO NOTHING`, itens só das notas novas — idempotente); o XML inteiro não é guardado; Excel dos itens via `montarPlanilhaItens`
   - `/siafw/cadastrar`, `/siafw/atualizar` — importa Excel (1ª linha = nomes de colunas do Firebird) e envia em blocos de 200 para a API Firebird
 - Auth no cliente: [middleware/auth.global.ts](middleware/auth.global.ts). **Toda página é privada**, exceto as com `definePageMeta({ publica: true })`; `permissao: ["fiscal"]` exige a permissão (tipos em [types/page-meta.d.ts](types/page-meta.d.ts); use string literal no `definePageMeta`). As regras ficam em funções puras em [utils/navegacao.ts](utils/navegacao.ts) (`decidirNavegacao`, `redirectSeguro` contra open redirect, `precisaRevalidar`):
   - deslogado → `/?redirect=<destino>`; sessão que caiu → também `&sessao=expirada`; sem permissão → `/`
@@ -82,7 +85,7 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
   - revalida na navegação se a última validação tem mais de 5 min; `useUser` usa `useRequestFetch()` para repassar o cookie no SSR
   - [plugins/manter-sessao.client.ts](plugins/manter-sessao.client.ts): "manter conectado", revalida a cada 10 min com a aba visível (as ferramentas Excel/XML não chamam a API)
 - Stores: [stores/MainStore.ts](stores/MainStore.ts) (loading, estado do Excel/payload Siafw, `contexto` computado que mapeia `produtos→DSIAF006`, `clientes→DSIAF010`, `fornecedores→DSIAF009` com colunas permitidas) e [stores/UserStore.ts](stores/UserStore.ts).
-- Composables: `useApiFDB` (status/insert/update na API Firebird), `useRecurso` (validação de colunas), `useLogin`, `useUser`, `useXml`, `useCurrentTime`.
+- Composables: `useApiFDB` (status/insert/update na API Firebird), `useRecurso` (validação de colunas), `useLogin`, `useUser`, `useCurrentTime`.
 
 ### Dependência externa: API Firebird
 Serviço separado (não está neste repo) em `http://localhost:2610` (`/status`, `/inserir/:recurso`, `/atualizar/:recurso`). O front exige que `/status` retorne `version === apiFdbCurrentVersion` (hoje `"2.5.0"`, em [utils/constants.ts](utils/constants.ts)); ao mudar a versão do contrato, atualize essa constante (e a `version` do package.json acompanha).

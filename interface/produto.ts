@@ -10,14 +10,6 @@ export interface ProdutoCorrigidoTributacao extends Produto {
   icms?: string;
 }
 
-export interface BaseProdutoNcm {
-  ref: string;
-  barra: string;
-  cfop: string;
-  ncm: string;
-  descricao: string;
-}
-
 export interface BaseNcm {
   descricao: string;
   ncm: string;

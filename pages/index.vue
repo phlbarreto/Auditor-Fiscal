@@ -113,7 +113,7 @@
     },
     {
       titulo: "Importar XML",
-      descricao: "Monta a base de produtos a partir das NF-e",
+      descricao: "Guarda os produtos e NCMs dos fornecedores a partir das NF-e de entrada",
       icon: "mdi-file-code",
     },
     {
