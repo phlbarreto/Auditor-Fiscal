@@ -12,6 +12,7 @@ export const ROUTES = {
     apiFDBStatus: `${apiBase}/fdb/status`,
     ncmValidar: `${apiBase}/ncm/validar`,
     ncm: `${apiBase}/ncm`,
+    ncmReferencias: `${apiBase}/ncm/referencias`,
     nfeImportar: `${apiBase}/nfe/importar`,
     nfeResumo: `${apiBase}/nfe/resumo`,
   },

@@ -97,3 +97,35 @@ describe("nfe.resumo()", () => {
     });
   });
 });
+
+describe("nfe.itensAgrupados()", () => {
+  test("Agrupa por fornecedor, código e NCM com a descrição mais recente", async () => {
+    queryMock.mockResolvedValueOnce(
+      resultado([
+        {
+          fornecedor_documento: "11222333000181",
+          fornecedor_nome: "FORNECEDOR",
+          codigo: "C1",
+          ncm: "02011000",
+          descricao: "PRODUTO",
+          notas: 3,
+          ultima_nota: 150,
+          ultima_emissao: new Date("2026-06-25T17:57:00Z"),
+        },
+      ]),
+    );
+    expect(await nfe.itensAgrupados()).toEqual([
+      {
+        fornecedorDocumento: "11222333000181",
+        fornecedorNome: "FORNECEDOR",
+        codigo: "C1",
+        ncm: "02011000",
+        descricao: "PRODUTO",
+        notas: 3,
+        ultimaNota: 150,
+        ultimaEmissao: "2026-06-25T17:57:00.000Z",
+      },
+    ]);
+    expect(queryMock.mock.calls[0][0]).toContain("GROUP BY n.emitente_documento, i.codigo, i.ncm");
+  });
+});

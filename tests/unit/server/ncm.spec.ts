@@ -7,8 +7,11 @@ import session from "~/models/session";
 import authMiddleware from "~/server/middleware/auth";
 import validarHandler from "~/server/api/v1/ncm/validar.post";
 import codigoHandler from "~/server/api/v1/ncm/[codigo].get";
+import referenciasHandler from "~/server/api/v1/ncm/referencias.post";
+import nfe from "~/models/nfe";
 
 vi.mock("~/infra/database", () => ({ query: vi.fn() }));
+vi.mock("~/models/nfe", () => ({ default: { itensAgrupados: vi.fn() } }));
 vi.mock("~/models/session", () => ({
   default: {
     findOneValidAndRenew: vi.fn(),
@@ -19,12 +22,14 @@ vi.mock("~/models/ncm", () => ({ default: { carregar: vi.fn() } }));
 
 const sessionMock = vi.mocked(session);
 const ncmMock = vi.mocked(ncm);
+const nfeMock = vi.mocked(nfe);
 
 const app = createApp();
 app.use(authMiddleware);
 app.use(
   createRouter()
     .post("/api/v1/ncm/validar", validarHandler)
+    .post("/api/v1/ncm/referencias", referenciasHandler)
     .get("/api/v1/ncm/:codigo", codigoHandler),
 );
 const handler = toWebHandler(app);
@@ -126,4 +131,69 @@ describe("GET /api/v1/ncm/:codigo", () => {
     logadoCom(["adm_site"]);
     expect((await chamar("GET", "/api/v1/ncm/84137080")).status).toBe(403);
   });
+});
+
+describe("POST /api/v1/ncm/referencias", () => {
+  const itemFornecedor = (descricao: string, ncm: string) => ({
+    fornecedorDocumento: "11222333000181",
+    fornecedorNome: "BOMBAX INDUSTRIA LTDA",
+    codigo: "B-1000",
+    descricao,
+    ncm,
+    notas: 2,
+    ultimaNota: 150,
+    ultimaEmissao: "2026-06-25T17:57:00.000Z",
+  });
+
+  test("Sem a permissão fiscal responde 403", async () => {
+    logadoCom([]);
+    const res = await chamar("POST", "/api/v1/ncm/referencias", { produtos: [{ nome: "X" }] });
+    expect(res.status).toBe(403);
+    expect(nfeMock.itensAgrupados).not.toHaveBeenCalled();
+  });
+
+  test("Devolve a referência na ordem enviada, com a descrição oficial do NCM do fornecedor", async () => {
+    logadoCom(["fiscal"]);
+    nfeMock.itensAgrupados.mockResolvedValue([
+      itemFornecedor("BOMBA CENTRIFUGA BOMBAX 1CV", "84137080"),
+      itemFornecedor("BICARBONATO DE SODIO BOMBAX 25KG", "28363000"),
+      itemFornecedor("FILTRO AREIA BOMBAX", "99999999"),
+    ]);
+    const res = await chamar("POST", "/api/v1/ncm/referencias", {
+      produtos: [
+        { nome: "ESCADA INOX" },
+        { nome: "BOMBA CENTRIFUGA 1 CV - BOMBAX", ref: null },
+        { nome: "FILTRO AREIA - BOMBAX" },
+        { nome: "BICARBONATO SODIO - BOMBAX", ref: 123 },
+      ],
+    });
+    expect(res.status).toBe(200);
+    const corpo = await res.json();
+    expect(corpo.base).toEqual({ produtos: 3, fornecedores: 1 });
+    expect(corpo.referencias[0]).toBeNull();
+    expect(corpo.referencias[1]).toMatchObject({
+      ncm: "84137080",
+      confianca: "alta",
+      caminho: "Bombas > Outras",
+      vigente: true,
+    });
+    // NCM do fornecedor fora da tabela vigente
+    expect(corpo.referencias[2]).toMatchObject({ ncm: "99999999", caminho: null, vigente: false });
+    expect(corpo.referencias[3]).toMatchObject({ ncm: "28363000", vigente: true });
+  });
+
+  test("Sem notas importadas: todas sem referência", async () => {
+    logadoCom(["fiscal"]);
+    nfeMock.itensAgrupados.mockResolvedValue([]);
+    const res = await chamar("POST", "/api/v1/ncm/referencias", { produtos: [{ nome: "A" }, { nome: "B" }] });
+    expect(await res.json()).toEqual({ base: { produtos: 0, fornecedores: 0 }, referencias: [null, null] });
+  });
+
+  test.each([[{}], [{ produtos: [] }], [{ produtos: [{ nome: "x".repeat(301) }] }]])(
+    "Corpo inválido responde 400",
+    async (body) => {
+      logadoCom(["fiscal"]);
+      expect((await chamar("POST", "/api/v1/ncm/referencias", body)).status).toBe(400);
+    },
+  );
 });

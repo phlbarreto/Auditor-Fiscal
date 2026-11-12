@@ -2,18 +2,25 @@
 // usadas pelo servidor e pela página /validar-ncm).
 //
 // As regras corrigem ERRO DE DIGITAÇÃO, não a classificação: um NCM válido
-// pode continuar sendo a classificação errada para o produto.
+// pode continuar sendo a classificação errada para o produto. Para isso há a
+// referência dos fornecedores (utils/fornecedores.ts), sempre decidida pelo
+// usuário.
+
+import { ROTULO_CONFIANCA, type ReferenciaFornecedor } from "./fornecedores";
+import { formatarDocumento } from "./nfe";
 
 export type SituacaoNcm =
   | "valido"
   | "corrigido_auto"
   | "corrigido_manual"
+  | "corrigido_fornecedor"
   | "invalido";
 
 export const ROTULO_SITUACAO: Record<SituacaoNcm, string> = {
   valido: "Válido",
   corrigido_auto: "Corrigido automaticamente",
   corrigido_manual: "Corrigido manualmente",
+  corrigido_fornecedor: "Corrigido pelo fornecedor",
   invalido: "Pendente",
 };
 
@@ -25,7 +32,7 @@ export interface CandidatoNcm {
 
 export interface ResultadoNcm {
   ncmOriginal: string;
-  situacao: Exclude<SituacaoNcm, "corrigido_manual">;
+  situacao: Exclude<SituacaoNcm, "corrigido_manual" | "corrigido_fornecedor">;
   ncm: string | null;
   regra: string | null;
   caminho: string | null;
@@ -42,6 +49,7 @@ export const REGRAS = {
   digitoFaltando: "Um dígito faltando",
   digitoTrocado: "Um dígito trocado",
   manual: "Escolha manual",
+  fornecedor: "NCM do fornecedor aceito",
 } as const;
 
 const MAX_CANDIDATOS = 10;
@@ -149,6 +157,8 @@ export interface ProdutoPlanilha {
   codigo: string;
   nome: string;
   ncm: string;
+  // PRO_REF (opcional): referência do produto, comparada ao código no fornecedor
+  ref: string;
 }
 
 export const COLUNAS_PLANILHA = {
@@ -156,6 +166,7 @@ export const COLUNAS_PLANILHA = {
   nome: "PRO_NOME",
   ncm: "PRO_CF",
 } as const;
+export const COLUNA_REF = "PRO_REF";
 
 // Lê as linhas cruas (read-excel-file) pelo cabeçalho; ignora linhas vazias
 export function extrairProdutos(rows: unknown[][]): {
@@ -179,6 +190,7 @@ export function extrairProdutos(rows: unknown[][]): {
   }
 
   const texto = (v: unknown) => (v === null || v === undefined ? "" : String(v).trim());
+  const iRef = cabecalho.indexOf(COLUNA_REF);
   const produtos = rows
     .slice(1)
     .map((row, i) => ({
@@ -186,10 +198,45 @@ export function extrairProdutos(rows: unknown[][]): {
       codigo: texto(row[indice.codigo]),
       nome: texto(row[indice.nome]),
       ncm: texto(row[indice.ncm]),
+      ref: iRef < 0 ? "" : texto(row[iRef]),
     }))
     .filter((p) => p.codigo || p.nome || p.ncm);
 
   return { produtos, erro: null };
+}
+
+// ─── Referência dos fornecedores ───────────────────────────────────────────
+
+// Referência devolvida por POST /api/v1/ncm/referencias
+export interface ReferenciaNcm extends ReferenciaFornecedor {
+  // descrição oficial do NCM do fornecedor (null se fora da tabela vigente)
+  caminho: string | null;
+  vigente: boolean;
+}
+
+export type Comparacao = "sem_referencia" | "confere" | "diverge";
+export type DecisaoFornecedor = "aceito" | "mantido" | null;
+
+export const ROTULO_COMPARACAO: Record<Comparacao, string> = {
+  sem_referencia: "Sem referência",
+  confere: "Confere com o fornecedor",
+  diverge: "Diverge do fornecedor",
+};
+
+export const ROTULO_DECISAO = {
+  aceito: "Aceito (NCM do fornecedor)",
+  mantido: "Mantido (NCM do cliente)",
+  pendente: "Pendente",
+} as const;
+
+// Compara com o NCM do cliente (depois da correção de digitação ou da escolha
+// manual), não com o final: aceitar o NCM do fornecedor não apaga a divergência
+export function compararFornecedor(l: {
+  ncmCliente: string | null;
+  referencia: ReferenciaNcm | null;
+}): Comparacao {
+  if (!l.referencia) return "sem_referencia";
+  return l.referencia.ncm === l.ncmCliente ? "confere" : "diverge";
 }
 
 // ─── Relatório ─────────────────────────────────────────────────────────────
@@ -202,11 +249,21 @@ export interface LinhaRelatorio {
   ncm: string | null;
   regra: string | null;
   caminho: string | null;
+  // NCM do cliente e descrição oficial dele (antes de aceitar o do fornecedor)
+  ncmCliente: string | null;
+  caminhoCliente: string | null;
+  referencia: ReferenciaNcm | null;
+  decisao: DecisaoFornecedor;
 }
 
 export interface VersaoNcm {
   vigencia: string;
   ato: string;
+}
+
+export interface BaseFornecedores {
+  produtos: number;
+  fornecedores: number;
 }
 
 type Celula = { value: string | number; fontWeight?: "bold" } | null;
@@ -221,23 +278,43 @@ export function contarSituacoes(linhas: Array<{ situacao: SituacaoNcm }>) {
     valido: 0,
     corrigido_auto: 0,
     corrigido_manual: 0,
+    corrigido_fornecedor: 0,
     invalido: 0,
   };
   for (const l of linhas) total[l.situacao]++;
   return total;
 }
 
-// Três abas: Resumo, Produtos e Para o Siafw (só os alterados, PRO_COD +
-// PRO_CF). NCM sempre como texto para não perder o zero à esquerda.
+export function contarFornecedor(
+  linhas: Array<Pick<LinhaRelatorio, "ncmCliente" | "referencia" | "decisao">>,
+) {
+  const total = { comReferencia: 0, confere: 0, diverge: 0, aceito: 0, mantido: 0, pendente: 0 };
+  for (const l of linhas) {
+    const c = compararFornecedor(l);
+    if (c === "sem_referencia") continue;
+    total.comReferencia++;
+    total[c]++;
+    if (c === "diverge") total[l.decisao ?? "pendente"]++;
+  }
+  return total;
+}
+
+const ORDEM_CONFIANCA = { alta: 0, media: 1, baixa: 2 } as const;
+
+const notaDeOrigem = (r: ReferenciaNcm) =>
+  `${r.fornecedorNome} — "${r.descricao}" (NF ${r.ultimaNota}; ${r.notas} nota${r.notas > 1 ? "s" : ""})`;
+
+// Abas: Resumo, Produtos, Divergências com fornecedores e Para o Siafw (só os
+// alterados, PRO_COD + PRO_CF). NCM sempre como texto (zero à esquerda).
 export function montarRelatorio(
   linhas: LinhaRelatorio[],
   versao: VersaoNcm,
   dataAnalise: string,
+  base: BaseFornecedores | null = null,
 ) {
   const total = contarSituacoes(linhas);
-  const alterados = linhas.filter(
-    (l) => (l.situacao === "corrigido_auto" || l.situacao === "corrigido_manual") && l.ncm,
-  );
+  const forn = contarFornecedor(linhas);
+  const alterados = linhas.filter((l) => l.situacao.startsWith("corrigido_") && l.ncm);
 
   const resumo: Celula[][] = [
     [celula("Relatório de validação de NCM", true)],
@@ -248,15 +325,31 @@ export function montarRelatorio(
     [celula("Data da análise"), celula(dataAnalise)],
     [],
     [celula("Situação", true), celula("Produtos", true)],
-    [celula(ROTULO_SITUACAO.valido), celula(total.valido)],
-    [celula(ROTULO_SITUACAO.corrigido_auto), celula(total.corrigido_auto)],
-    [celula(ROTULO_SITUACAO.corrigido_manual), celula(total.corrigido_manual)],
-    [celula(ROTULO_SITUACAO.invalido), celula(total.invalido)],
+    ...(Object.keys(ROTULO_SITUACAO) as SituacaoNcm[]).map((s) => [
+      celula(ROTULO_SITUACAO[s]),
+      celula(total[s]),
+    ]),
     [celula("Total", true), celula(linhas.length, true)],
+    [],
+    [celula("Referência dos fornecedores (NF-e de entrada)", true)],
+    [
+      celula("Base de referência"),
+      celula(
+        base?.produtos
+          ? `${base.produtos} produtos de ${base.fornecedores} fornecedores`
+          : "Sem notas importadas",
+      ),
+    ],
+    [celula("Produtos com referência"), celula(forn.comReferencia)],
+    [celula("Conferem com o fornecedor"), celula(forn.confere)],
+    [celula("Divergem do fornecedor"), celula(forn.diverge)],
+    [celula("   " + ROTULO_DECISAO.aceito), celula(forn.aceito)],
+    [celula("   " + ROTULO_DECISAO.mantido), celula(forn.mantido)],
+    [celula("   " + ROTULO_DECISAO.pendente), celula(forn.pendente)],
     [],
     [
       celula(
-        "As correções tratam erros de digitação do código. Um NCM válido não garante que a classificação do produto esteja correta.",
+        "As correções automáticas tratam erros de digitação do código. Um NCM válido não garante que a classificação do produto esteja correta: confira as divergências com os fornecedores.",
       ),
     ],
   ];
@@ -269,7 +362,12 @@ export function montarRelatorio(
       "Situação",
       "NCM final",
       "Regra / motivo",
-      "Descrição oficial (caminho completo)",
+      "Descrição oficial do NCM final",
+      "NCM do fornecedor",
+      "Descrição oficial do NCM do fornecedor",
+      "Confiança",
+      "Comparação",
+      "Referência na nota",
     ].map((t) => celula(t, true)),
     ...linhas.map((l) => [
       celula(l.codigo),
@@ -279,7 +377,59 @@ export function montarRelatorio(
       celula(l.ncm),
       celula(l.regra),
       celula(l.caminho),
+      celula(l.referencia?.ncm),
+      celula(l.referencia ? (l.referencia.caminho ?? "NCM fora da tabela vigente") : null),
+      celula(l.referencia ? ROTULO_CONFIANCA[l.referencia.confianca] : null),
+      celula(ROTULO_COMPARACAO[compararFornecedor(l)]),
+      celula(l.referencia ? notaDeOrigem(l.referencia) : null),
     ]),
+  ];
+
+  const divergentes = linhas
+    .filter((l) => compararFornecedor(l) === "diverge")
+    .sort(
+      (a, b) =>
+        ORDEM_CONFIANCA[a.referencia!.confianca] - ORDEM_CONFIANCA[b.referencia!.confianca] ||
+        a.nome.localeCompare(b.nome),
+    );
+  const divergencias: Celula[][] = [
+    [
+      "PRO_COD",
+      "PRO_NOME",
+      "NCM do cliente",
+      "Descrição oficial do NCM do cliente",
+      "NCM do fornecedor",
+      "Descrição oficial do NCM do fornecedor",
+      "Descrição na nota",
+      "CNPJ do fornecedor",
+      "Fornecedor",
+      "Código no fornecedor",
+      "Notas que confirmam",
+      "Última nota",
+      "Confiança",
+      "Critério",
+      "Decisão",
+    ].map((t) => celula(t, true)),
+    ...divergentes.map((l) => {
+      const r = l.referencia!;
+      return [
+        celula(l.codigo),
+        celula(l.nome),
+        celula(l.ncmCliente ?? l.ncmOriginal),
+        celula(l.caminhoCliente ?? "NCM inexistente na tabela vigente"),
+        celula(r.ncm),
+        celula(r.caminho ?? "NCM fora da tabela vigente"),
+        celula(r.descricao),
+        celula(formatarDocumento(r.fornecedorDocumento)),
+        celula(r.fornecedorNome),
+        celula(r.codigo),
+        celula(r.notas),
+        celula(`${r.ultimaNota} (${r.ultimaEmissao.slice(0, 10)})`),
+        celula(ROTULO_CONFIANCA[r.confianca]),
+        celula(r.criterio === "referencia" ? "PRO_REF = código no fornecedor" : "Descrição"),
+        celula(ROTULO_DECISAO[l.decisao ?? "pendente"]),
+      ];
+    }),
   ];
 
   const siafw: Celula[][] = [
@@ -292,5 +442,5 @@ export function montarRelatorio(
     ]),
   ];
 
-  return { resumo, produtos, siafw, total };
+  return { resumo, produtos, divergencias, siafw, total, fornecedores: forn };
 }

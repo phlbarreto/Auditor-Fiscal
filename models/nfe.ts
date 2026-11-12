@@ -1,5 +1,6 @@
 import { query } from "~/infra/database";
 import type { NotaValidada } from "~/server/schemas/nfe";
+import type { ItemFornecedor } from "~/utils/fornecedores";
 
 export interface ResultadoImportacao {
   novas: number;
@@ -116,9 +117,39 @@ async function resumo(): Promise<ResumoBase> {
   };
 }
 
+// Produtos dos fornecedores agrupados por (fornecedor, código, NCM), com a
+// descrição mais recente e quantas notas confirmam o NCM
+async function itensAgrupados(): Promise<ItemFornecedor[]> {
+  const result = await query(
+    `SELECT n.emitente_documento AS fornecedor_documento,
+            (array_agg(n.emitente_nome ORDER BY n.emissao DESC))[1] AS fornecedor_nome,
+            i.codigo,
+            i.ncm,
+            (array_agg(i.descricao ORDER BY n.emissao DESC))[1] AS descricao,
+            count(DISTINCT i.chave)::int AS notas,
+            (array_agg(n.numero ORDER BY n.emissao DESC))[1] AS ultima_nota,
+            max(n.emissao) AS ultima_emissao
+     FROM nfe_itens i
+     JOIN nfe_notas n USING (chave)
+     GROUP BY n.emitente_documento, i.codigo, i.ncm`,
+    [],
+  );
+  return result.rows.map((r: any) => ({
+    fornecedorDocumento: r.fornecedor_documento,
+    fornecedorNome: r.fornecedor_nome,
+    codigo: r.codigo,
+    descricao: r.descricao,
+    ncm: r.ncm,
+    notas: r.notas,
+    ultimaNota: r.ultima_nota,
+    ultimaEmissao: new Date(r.ultima_emissao).toISOString(),
+  }));
+}
+
 const nfe = {
   salvar,
   resumo,
+  itensAgrupados,
 };
 
 export default nfe;

@@ -3,10 +3,13 @@
 import {
   REGRAS,
   classificarNcm,
+  compararFornecedor,
+  contarFornecedor,
   contarSituacoes,
   extrairProdutos,
   montarRelatorio,
   type LinhaRelatorio,
+  type ReferenciaNcm,
 } from "~/utils/ncm";
 
 // Recorte da Tabela NCM oficial (códigos de 8 dígitos vigentes → caminho)
@@ -117,10 +120,19 @@ describe("extrairProdutos()", () => {
     expect(extrairProdutos(rows)).toEqual({
       erro: null,
       produtos: [
-        { linha: 2, codigo: "1", nome: "ALGICIDA 1 L", ncm: "38089999" },
-        { linha: 4, codigo: "2", nome: "CARNE", ncm: "02011000" },
+        { linha: 2, codigo: "1", nome: "ALGICIDA 1 L", ncm: "38089999", ref: "" },
+        { linha: 4, codigo: "2", nome: "CARNE", ncm: "02011000", ref: "" },
       ],
     });
+  });
+
+  test("PRO_REF é opcional e lido quando existe", () => {
+    const rows = [
+      ["PRO_COD", "PRO_NOME", "PRO_CF", "PRO_REF"],
+      [1, "ALGICIDA", 38089999, " 344031006006 "],
+      [2, "CARNE", "02011000", null],
+    ];
+    expect(extrairProdutos(rows).produtos.map((p) => p.ref)).toEqual(["344031006006", ""]);
   });
 
   test("Informa as colunas que faltam", () => {
@@ -136,46 +148,142 @@ describe("extrairProdutos()", () => {
 });
 
 describe("montarRelatorio()", () => {
+  const ref = (ncm: string, extra: Partial<ReferenciaNcm> = {}): ReferenciaNcm => ({
+    ncm,
+    confianca: "alta",
+    pontuacao: 0.9,
+    criterio: "descricao",
+    fornecedorDocumento: "11222333000181",
+    fornecedorNome: "FORNECEDOR",
+    codigo: "F1",
+    descricao: "PRODUTO NA NOTA",
+    notas: 2,
+    ultimaNota: 150,
+    ultimaEmissao: "2026-06-25T17:57:00.000Z",
+    caminho: `oficial ${ncm}`,
+    vigente: true,
+    ...extra,
+  });
+  const linha = (l: Partial<LinhaRelatorio> & Pick<LinhaRelatorio, "codigo" | "situacao" | "ncm">): LinhaRelatorio => ({
+    nome: `Produto ${l.codigo}`,
+    ncmOriginal: l.ncm ?? "1",
+    regra: null,
+    caminho: l.ncm ? `oficial ${l.ncm}` : null,
+    ncmCliente: l.ncm,
+    caminhoCliente: l.ncm ? `oficial ${l.ncm}` : null,
+    referencia: null,
+    decisao: null,
+    ...l,
+  });
   const linhas: LinhaRelatorio[] = [
-    { codigo: "1", nome: "A", ncmOriginal: "84137080", situacao: "valido", ncm: "84137080", regra: null, caminho: "x" },
-    { codigo: "2", nome: "B", ncmOriginal: "2011000", situacao: "corrigido_auto", ncm: "02011000", regra: REGRAS.zeroEsquerda, caminho: "y" },
-    { codigo: "3", nome: "C", ncmOriginal: "39175900", situacao: "corrigido_manual", ncm: "39173900", regra: REGRAS.manual, caminho: "z" },
-    { codigo: "4", nome: "D", ncmOriginal: "1", situacao: "invalido", ncm: null, regra: "NCM com 1 dígitos", caminho: null },
+    linha({ codigo: "1", situacao: "valido", ncm: "84137080", referencia: ref("84137080") }),
+    linha({ codigo: "2", ncmOriginal: "2011000", situacao: "corrigido_auto", ncm: "02011000", regra: REGRAS.zeroEsquerda }),
+    linha({ codigo: "3", ncmOriginal: "39175900", situacao: "corrigido_manual", ncm: "39173900", regra: REGRAS.manual }),
+    linha({ codigo: "4", ncmOriginal: "1", situacao: "invalido", ncm: null, regra: "NCM com 1 dígitos" }),
+    // divergência aceita: NCM final é o do fornecedor, o do cliente fica registrado
+    linha({
+      codigo: "5",
+      situacao: "corrigido_fornecedor",
+      ncm: "84135090",
+      caminho: "oficial 84135090",
+      regra: REGRAS.fornecedor,
+      ncmCliente: "84137090",
+      caminhoCliente: "oficial 84137090",
+      referencia: ref("84135090"),
+      decisao: "aceito",
+    }),
+    // divergência pendente, de confiança média
+    linha({ codigo: "6", situacao: "valido", ncm: "28011000", referencia: ref("38221990", { confianca: "media" }) }),
+    // divergência mantida, NCM do fornecedor fora da tabela
+    linha({ codigo: "7", situacao: "valido", ncm: "38089999", referencia: ref("29239090", { caminho: null, vigente: false }), decisao: "mantido" }),
   ];
   const versao = { vigencia: "Vigente em 10/11/2026", ato: "Resolução Gecex nº 926/2026" };
-  const valores = (aba: any[][]) => aba.map((linha) => linha.map((c) => c?.value ?? null));
+  const base = { produtos: 106, fornecedores: 14 };
+  const valores = (aba: any[][]) => aba.map((l) => l.map((c) => c?.value ?? null));
 
-  test("Conta as situações", () => {
+  test("Conta as situações e a comparação com os fornecedores", () => {
     expect(contarSituacoes(linhas)).toEqual({
-      valido: 1,
+      valido: 3,
       corrigido_auto: 1,
       corrigido_manual: 1,
+      corrigido_fornecedor: 1,
       invalido: 1,
+    });
+    expect(contarFornecedor(linhas)).toEqual({
+      comReferencia: 4,
+      confere: 1,
+      diverge: 3,
+      aceito: 1,
+      mantido: 1,
+      pendente: 1,
     });
   });
 
-  test("Resumo traz a fonte, a versão da tabela e os totais", () => {
-    const resumo = valores(montarRelatorio(linhas, versao, "10/11/2026 22:00").resumo);
+  test("compararFornecedor() usa o NCM do cliente, não o final", () => {
+    expect(compararFornecedor(linhas[0])).toBe("confere");
+    expect(compararFornecedor(linhas[1])).toBe("sem_referencia");
+    expect(compararFornecedor(linhas[4])).toBe("diverge");
+  });
+
+  test("Resumo traz a fonte, a versão da tabela, a base de fornecedores e os totais", () => {
+    const resumo = valores(montarRelatorio(linhas, versao, "10/11/2026 22:00", base).resumo);
     expect(resumo).toContainEqual(["Vigência da tabela", "Vigente em 10/11/2026"]);
     expect(resumo).toContainEqual(["Ato legal", "Resolução Gecex nº 926/2026"]);
     expect(resumo).toContainEqual(["Data da análise", "10/11/2026 22:00"]);
     expect(resumo).toContainEqual(["Pendente", 1]);
-    expect(resumo).toContainEqual(["Total", 4]);
+    expect(resumo).toContainEqual(["Corrigido pelo fornecedor", 1]);
+    expect(resumo).toContainEqual(["Total", 7]);
+    expect(resumo).toContainEqual(["Base de referência", "106 produtos de 14 fornecedores"]);
+    expect(resumo).toContainEqual(["Divergem do fornecedor", 3]);
+    expect(resumo).toContainEqual(["   Pendente", 1]);
   });
 
-  test("Aba Produtos traz todos, com NCM final vazio nos pendentes", () => {
+  test("Sem notas importadas o resumo avisa", () => {
+    const resumo = valores(montarRelatorio(linhas, versao, "-").resumo);
+    expect(resumo).toContainEqual(["Base de referência", "Sem notas importadas"]);
+  });
+
+  test("Aba Produtos traz o NCM e a descrição oficial do fornecedor", () => {
     const produtos = valores(montarRelatorio(linhas, versao, "-").produtos);
-    expect(produtos).toHaveLength(5);
-    expect(produtos[2]).toEqual(["2", "B", "2011000", "Corrigido automaticamente", "02011000", REGRAS.zeroEsquerda, "y"]);
+    expect(produtos).toHaveLength(8);
+    expect(produtos[0]).toContain("Descrição oficial do NCM do fornecedor");
+    expect(produtos[2]).toEqual([
+      "2", "Produto 2", "2011000", "Corrigido automaticamente", "02011000", REGRAS.zeroEsquerda,
+      "oficial 02011000", null, null, null, "Sem referência", null,
+    ]);
     expect(produtos[4][4]).toBeNull();
+    expect(produtos[1].slice(7)).toEqual([
+      "84137080", "oficial 84137080", "Alta", "Confere com o fornecedor",
+      'FORNECEDOR — "PRODUTO NA NOTA" (NF 150; 2 notas)',
+    ]);
+    expect(produtos[7][8]).toBe("NCM fora da tabela vigente");
   });
 
-  test("Aba Para o Siafw só tem os corrigidos: PRO_COD numérico e NCM em texto", () => {
+  test("Aba Divergências: as duas descrições oficiais, alta confiança primeiro, com a decisão", () => {
+    const div = valores(montarRelatorio(linhas, versao, "-").divergencias);
+    expect(div[0].slice(0, 6)).toEqual([
+      "PRO_COD", "PRO_NOME", "NCM do cliente", "Descrição oficial do NCM do cliente",
+      "NCM do fornecedor", "Descrição oficial do NCM do fornecedor",
+    ]);
+    expect(div.slice(1).map((l) => [l[0], l[12], l[14]])).toEqual([
+      ["5", "Alta", "Aceito (NCM do fornecedor)"],
+      ["7", "Alta", "Mantido (NCM do cliente)"],
+      ["6", "Média", "Pendente"],
+    ]);
+    expect(div[1].slice(2, 12)).toEqual([
+      "84137090", "oficial 84137090", "84135090", "oficial 84135090", "PRODUTO NA NOTA",
+      "11.222.333/0001-81", "FORNECEDOR", "F1", 2, "150 (2026-06-25)",
+    ]);
+    expect(div[2][5]).toBe("NCM fora da tabela vigente");
+  });
+
+  test("Aba Para o Siafw tem os corrigidos, inclusive pelo fornecedor", () => {
     const siafw = valores(montarRelatorio(linhas, versao, "-").siafw);
     expect(siafw).toEqual([
       ["PRO_COD", "PRO_CF"],
       [2, "02011000"],
       [3, "39173900"],
+      [5, "84135090"],
     ]);
   });
 
