@@ -2,7 +2,6 @@ import { defineStore } from "pinia";
 import type { Tabela } from "~/interface/recurso";
 
 export const useMainStore = defineStore("main", () => {
-  const switchState = ref(true);
   const loading = ref(false);
   const loadingSpinner = ref(true);
   const infoApiFdbDialog = ref(false);
@@ -37,7 +36,6 @@ export const useMainStore = defineStore("main", () => {
   });
 
   return {
-    switchState,
     loading,
     loadingSpinner,
     infoApiFdbDialog,

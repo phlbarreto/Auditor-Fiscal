@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "nuxt build",
-    "dev": "node infra/verificar-env.js && npm run services:up && npm run migrations:up && npm run seed:admin && npm run ncm:importar -- --opcional && nuxt dev",
+    "dev": "node infra/verificar-env.js && npm run services:up && npm run migrations:up && npm run seed:admin && npm run ncm:importar -- --opcional && npm run st:importar -- --opcional && nuxt dev",
     "dev:nuxt": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
@@ -25,7 +25,10 @@
     "seed:admin:producao": "node infra/seed-admin.js --producao",
     "ncm:importar": "node infra/importar-ncm.js",
     "ncm:importar:homolog": "node infra/importar-ncm.js --homolog",
-    "ncm:importar:producao": "node infra/importar-ncm.js --producao"
+    "ncm:importar:producao": "node infra/importar-ncm.js --producao",
+    "st:importar": "node infra/importar-anexo-st.js",
+    "st:importar:homolog": "node infra/importar-anexo-st.js --homolog",
+    "st:importar:producao": "node infra/importar-anexo-st.js --producao"
   },
   "dependencies": {
     "@nuxtjs/tailwindcss": "6.12.2",
@@ -34,6 +37,7 @@
     "fast-xml-parser": "5.5.1",
     "node-pg-migrate": "9.0.0",
     "nuxt": "3.21.2",
+    "pdfjs-dist": "4.10.38",
     "pg": "8.20.0",
     "pinia": "3.0.4",
     "read-excel-file": "5.8.6",

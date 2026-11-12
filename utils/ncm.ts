@@ -266,9 +266,9 @@ export interface BaseFornecedores {
   fornecedores: number;
 }
 
-type Celula = { value: string | number; fontWeight?: "bold" } | null;
+export type Celula = { value: string | number; fontWeight?: "bold" } | null;
 
-const celula = (value: string | number | null | undefined, negrito = false): Celula =>
+export const celula = (value: string | number | null | undefined, negrito = false): Celula =>
   value === null || value === undefined || value === ""
     ? null
     : { value, ...(negrito ? { fontWeight: "bold" as const } : {}) };

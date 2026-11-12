@@ -15,6 +15,7 @@ export const ROUTES = {
     ncmReferencias: `${apiBase}/ncm/referencias`,
     nfeImportar: `${apiBase}/nfe/importar`,
     nfeResumo: `${apiBase}/nfe/resumo`,
+    stAnexo: `${apiBase}/st/anexo`,
   },
   app: {
     icms: "/corrigir-icms",

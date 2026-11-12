@@ -21,6 +21,7 @@ npm run migrations:create -- <nome>   # nova migration (node-pg-migrate)
 npm run migrations:up[:homolog|:producao]   # aplica migrations (.env | .env.homolog | .env.producao)
 npm run seed:admin[:homolog|:producao]      # cria o administrador (adm_site + fiscal)
 npm run ncm:importar[:homolog|:producao] [-- arquivo.json]   # importa a Tabela NCM do Siscomex
+npm run st:importar[:homolog|:producao] [-- arquivo.pdf]     # importa o Anexo 1 do RICMS/BA (PDF da SEFAZ; exige a Tabela NCM)
 ```
 
 **Não rode `nuxt build` com o `npm run dev` do usuário no ar**: os dois usam a pasta `.nuxt`, e o build quebra o dev em execução.
@@ -38,7 +39,7 @@ npm run ncm:importar[:homolog|:producao] [-- arquivo.json]   # importa a Tabela 
 - Nuxt 3.21 / Vue 3 / TypeScript, Pinia (setup stores), Vuetify (`vuetify-nuxt-module`, tema escuro `customTheme`) + Tailwind
 - `vue3-toastify` exposto como `$toast` via [plugins/toast.ts](plugins/toast.ts)
 - PostgreSQL via `pg` (Pool) + `node-pg-migrate` 9 (carrega migrations via jiti, por isso `exports.up` CommonJS funciona com `"type": "module"`; a v8 quebrava); senhas com `bcrypt`; validação com `zod` 4
-- Excel: `read-excel-file` / `write-excel-file`; XML: `fast-xml-parser`; similaridade textual: `string-similarity`
+- Excel: `read-excel-file` / `write-excel-file`; XML: `fast-xml-parser`; PDF: `pdfjs-dist` (só no script do Anexo 1); similaridade textual: `string-similarity`
 - Testes: Vitest 4 + `@nuxt/test-utils` 4 + happy-dom + `@vue/test-utils`
 
 ## Arquitetura
@@ -47,7 +48,7 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
 
 ### Backend (Nitro, `server/`)
 - Rotas por arquivo em [server/api/v1/](server/api/v1/) (padrão do projeto expedição):
-  - `POST /login` (pública) · `DELETE /logout` (pública, idempotente) · `GET /user` (usuário da sessão + `features`) · `POST /users` (exige permissão `adm_site`) · `POST /ncm/validar`, `POST /ncm/referencias`, `GET /ncm/:codigo`, `POST /nfe/importar`, `GET /nfe/resumo` (permissão `fiscal`)
+  - `POST /login` (pública) · `DELETE /logout` (pública, idempotente) · `GET /user` (usuário da sessão + `features`) · `POST /users` (exige permissão `adm_site`) · `POST /ncm/validar`, `POST /ncm/referencias`, `GET /ncm/:codigo`, `POST /nfe/importar`, `GET /nfe/resumo`, `GET /st/anexo` (permissão `fiscal`)
 - [server/middleware/auth.ts](server/middleware/auth.ts): **todo** caminho `/api/*` exige sessão, exceto `ROTAS_PUBLICAS` em [server/utils/auth.ts](server/utils/auth.ts) (método + caminho exato; o caminho é decodificado e comparado em minúsculas, então na dúvida exige sessão). Popula `event.context.auth = { userId, sessionId, features }`. Rota nova pública precisa entrar em `ROTAS_PUBLICAS`.
 - [server/utils/http.ts](server/utils/http.ts): `usuarioLogado` (401), `exigirPermissao(event, ...)` (403), `validar(schema, dados)` (zod, 400 com `data.erros`), `comErrosDeNegocio(acao)` (traduz `ValidationError`/`UnauthorizedError`/`NotFoundError` para 400/401/404 com `data.action`; erro desconhecido vira 500 genérico e é logado). Handlers sempre lançam `createError` ou passam por `comErrosDeNegocio`.
 - Sessão: cookie httpOnly `session_id` (SameSite=Lax, 12h, [server/utils/sessao.ts](server/utils/sessao.ts)). [models/session.ts](models/session.ts) `findOneValidAndRenew` valida e renova numa só query: expira com 12h de inatividade e grava no banco no máximo 1x/min (`updated_at`); quando renova, o middleware reenvia o cookie.
@@ -59,15 +60,26 @@ Estrutura padrão do Nuxt com auto-import (composables, utils, stores, component
   - [models/](models/) — regras de domínio + SQL cru: `user` (email duplicado vira `ValidationError`), `session` (token 96 hex, 12h deslizantes), `authentication`, `password` (bcrypt, 10 salt rounds).
   - [infra/database.ts](infra/database.ts) — `query(sql, params)` sobre um Pool criado no carregamento do módulo (importar o módulo já conecta/lê env).
   - [infra/errors.ts](infra/errors.ts) — erros customizados `ValidationError` (400), `UnauthorizedError` (401), `NotFoundError` (404), `InternalServerError` (500), todos com `action` e `toJSON()`.
-  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens`, `ncm_versoes`, `ncm`, `nfe_notas` e `nfe_itens` (CommonJS `exports.up`).
+  - [infra/migrations/](infra/migrations/) — tabelas `users`, `sessions`, `user_activation_tokens`, `ncm_versoes`, `ncm`, `nfe_notas`, `nfe_itens`, `st_anexo_versoes` e `st_anexo_itens` (CommonJS `exports.up`).
   - Tabela NCM: [infra/importar-ncm.js](infra/importar-ncm.js) lê o JSON do Siscomex ([infra/ncm-tabela.js](infra/ncm-tabela.js) monta o caminho completo da hierarquia, porque muitas folhas se chamam só "Outros") e grava uma **versão** (`ncm_versoes`, só uma `ativa`). É idempotente pela vigência + ato; sem argumento, usa o `assets/Tabela_NCM_*.json` mais recente; no `npm run dev` roda com `--opcional`. [models/ncm.ts](models/ncm.ts) guarda em memória os códigos de 8 dígitos vigentes da versão ativa e recarrega quando outra versão é ativada.
-  - `assets/` guarda arquivos de trabalho **não versionados** (planilhas de clientes, tabela do Siscomex).
+  - Anexo 1 do RICMS/BA (ST): a SEFAZ-BA só publica em PDF. [infra/anexo-st.js](infra/anexo-st.js) (JS puro, testado) lê pela **posição** de cada trecho (`pdfjs-dist`), porque item, CEST e NCM ficam centralizados na célula e o texto corrido embaralha as linhas:
+    - âncora = número do item; notas, "Redação anterior" e itens entre aspas são âncoras de descarte; nas outras colunas, linhas próximas formam blocos que vão para a âncora mais próxima (bloco que alcança duas âncoras é dividido; linha que continua na página seguinte volta ao item anterior)
+    - a numeração só cresce: item repetido/menor é tabela de redação anterior (o item 9 vem duplicado); aspas são removidas em acordos/MVAs, não na descrição (“Starter”)
+    - `conferirAnexo`: todo NCM existe na Tabela NCM, numeração sem saltos, item sem NCM só se remeter a outro anexo (1.1 autopeças e porta a porta, Conv. 142/18) — se falhar, nada é gravado
+    - `restricaoDoItem`: palavras da descrição do item que não estão no texto oficial do NCM (ex.: "construção" no 3917, "abraçadeiras" no 7326); embalagem/capacidade e "exceto … CEST" não contam. Calculada na importação (precisa da tabela NCM no banco) e gravada em `st_anexo_itens.restricao`
+    - [infra/importar-anexo-st.js](infra/importar-anexo-st.js): versão por UF (`st_anexo_versoes`, só uma ativa), idempotente pelo sha256 do PDF; sem argumento usa o `assets/anexo1*.pdf` mais recente; no `npm run dev` roda com `--opcional`. Com o PDF de 2026: 327 itens, 262 com NCM (325 códigos), 32 linhas de redação anterior descartadas, 84 itens sem restrição. [models/st.ts](models/st.ts) guarda os itens da versão ativa em memória
+  - `assets/` guarda arquivos de trabalho **não versionados** (planilhas de clientes, tabela do Siscomex, PDF do Anexo 1).
 - [interface/](interface/) — tipos TS compartilhados (user, produto, anexo, recurso).
 
 ### Frontend
 - Páginas ([pages/](pages/)):
   - `/` — home pública com login embutido ([components/LoginForm.vue](components/LoginForm.vue)): deslogado vê a apresentação e o formulário (com aviso se `?sessao=expirada`); logado vê as ferramentas (as fiscais só com a permissão `fiscal`). `/login` só redireciona para `/` mantendo a query.
-  - `/corrigir-icms` — cruza Anexo 1 de ST da SEFAZ (colunas fixas) com base de produtos; classifica por prefixo de NCM (4–8 dígitos) e gera CST/CSOSN/CFOP/ICMS para Simples ou regime normal ([utils/comparacao.ts](utils/comparacao.ts) `compararNcm`/`compararProdutos`)
+  - `/corrigir-icms` (permissão `fiscal`) — confere a tributação da planilha do Siafw com o **Anexo 1 do RICMS/BA** (`GET /st/anexo`; comparação no navegador, [utils/st.ts](utils/st.ts)):
+    - colunas pelo cabeçalho: `PRO_COD`, `PRO_NOME`, `PRO_CF` + `PRO_CSO` (Simples, `CFOP_CODSN` opcional) ou `PRO_ST2` (normal, `PRO_ICMS` opcional); o regime é escolhido na tela. O NCM passa por `/ncm/validar` (zero perdido, descrição oficial)
+    - `PRO_ST2` = origem + CST num número (0 = "000", 10 = "010", 560 = origem 5 + CST 60): compara os 2 últimos dígitos e preserva a origem
+    - só a dimensão ST (`REGRAS_ICMS`): NCM no anexo (prefixo de 4–8 dígitos) pede CSOSN 201/202/203/500 ou CST 10/30/60/70; fora, o contrário. Esperado: 500 / 102, CST 60 / 00; CFOP 5.102↔5.405 e 6.102↔6.404 (CFOP vazio fica vazio); `PRO_ICMS` 0 na ST e 20,5 fora. CST 20/40 fora da ST confere
+    - divergência **restrita** quando todos os itens do anexo que casaram têm restrição: decisão manual (Aceitar/Manter); as sem restrição podem ser aceitas em lote (inclui NCM fora do anexo com ST)
+    - relatório com 4 abas via `montarRelatorioIcms`: Resumo (redação, modificações, totais, fora da comparação), Produtos, Divergências (descrição oficial do NCM, item/CEST e descrição do anexo, restrição) e Para o Siafw (só as aceitas: `PRO_COD` + `PRO_CSO`/`CFOP_CODSN` ou `PRO_ST2`/`PRO_ICMS`)
   - `/validar-ncm` (permissão `fiscal`) — confere a planilha do Siafw (`PRO_COD`, `PRO_NOME`, `PRO_CF` pelo cabeçalho; `PRO_REF` opcional) contra a **Tabela NCM oficial** e contra o **NCM dos fornecedores**:
     - situações: válido / corrigido automaticamente / corrigido manualmente / corrigido pelo fornecedor / pendente; regras em [utils/ncm.ts](utils/ncm.ts) (`classificarNcm`)
     - corrige sozinho só erro de digitação com **uma única** opção na mesma posição de 4 dígitos (zero à esquerda perdido, dígitos a mais, um faltando, um trocado); com mais de uma, lista candidatos para o usuário escolher (o código digitado é conferido em `GET /api/v1/ncm/:codigo`)
