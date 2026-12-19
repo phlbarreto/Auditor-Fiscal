@@ -21,6 +21,9 @@ export interface ItemNfe {
   origem: string | null;
   // CST (regime normal, 2 dígitos) ou CSOSN (Simples, 3 dígitos)
   cstIcms: string | null;
+  // Reforma tributária (grupo IBSCBS): CST e classificação tributária
+  cstIbsCbs: string | null;
+  cClassTrib: string | null;
 }
 
 export interface ParticipanteNfe {
@@ -91,6 +94,17 @@ function icms(imposto: any): { origem: string | null; cst: string | null } {
   };
 }
 
+// Grupo IBSCBS (obrigatório no regime normal desde 08/2026): CST e cClassTrib
+function ibsCbs(imposto: any): { cst: string | null; cClassTrib: string | null } {
+  const grupo = imposto?.IBSCBS;
+  const cst = digitos(grupo?.CST);
+  const cClassTrib = digitos(grupo?.cClassTrib);
+  return {
+    cst: cst.length === 3 ? cst : null,
+    cClassTrib: cClassTrib.length === 6 ? cClassTrib : null,
+  };
+}
+
 function participante(no: any): ParticipanteNfe {
   const endereco = no?.enderEmit ?? no?.enderDest;
   return {
@@ -151,6 +165,7 @@ export function lerNfe(conteudo: string): LeituraNfe {
   const itens: ItemNfe[] = det.map((d, i) => {
     const prod = d.prod ?? {};
     const { origem, cst } = icms(d.imposto);
+    const reforma = ibsCbs(d.imposto);
     return {
       nItem: Number(texto(d["@_nItem"])) || i + 1,
       codigo: texto(prod.cProd) ?? "",
@@ -164,6 +179,8 @@ export function lerNfe(conteudo: string): LeituraNfe {
       unidade: texto(prod.uCom),
       origem,
       cstIcms: cst,
+      cstIbsCbs: reforma.cst,
+      cClassTrib: reforma.cClassTrib,
     };
   });
 
@@ -260,6 +277,8 @@ export const COLUNAS_ITENS = [
   "Unidade",
   "Origem",
   "CST/CSOSN",
+  "CST IBS/CBS",
+  "cClassTrib",
 ] as const;
 
 // NCM, EAN e códigos sempre em texto, para não perder zeros à esquerda
@@ -281,6 +300,8 @@ export function montarPlanilhaItens(notas: NotaNfe[]): Celula[][] {
         celula(i.unidade),
         celula(i.origem),
         celula(i.cstIcms),
+        celula(i.cstIbsCbs),
+        celula(i.cClassTrib),
       ]),
     ),
   ];

@@ -309,6 +309,7 @@ const singular = (w) =>
     .replace(/ais$/, "al")
     .replace(/eis$/, "el")
     .replace(/ns$/, "m")
+    .replace(/([rz])es$/, "$1")
     .replace(/s$/, "");
 
 // Exceções que remetem a outro item da ST: "exceto os descritos nos CEST ..."
@@ -318,15 +319,23 @@ const semExcecaoPorCest = (texto) =>
     " ",
   );
 
-const palavrasDe = (texto) =>
-  (semAcento(texto).match(/[a-z]{4,}/g) ?? []).map(singular).filter((w) => !IGNORAR.has(w));
+// A lista também passa pelo singular ("demais" → "demai")
+let ignoradasNoSingular = null;
+const ignoradas = () => (ignoradasNoSingular ??= new Set([...IGNORAR].map(singular)));
 
-export function restricaoDoItem(descricao, textosOficiais) {
+const palavrasDe = (texto, extras = new Set()) =>
+  (semAcento(texto).match(/[a-z]{4,}/g) ?? [])
+    .map(singular)
+    .filter((w) => !ignoradas().has(w) && !extras.has(w));
+
+// `ignorar`: palavras a mais que não contam (no singular e sem acento)
+export function restricaoDoItem(descricao, textosOficiais, ignorar = []) {
+  const extras = new Set(ignorar.map(singular));
   const oficiais = new Set(palavrasDe(textosOficiais.join(" ")));
   const originais = semExcecaoPorCest(descricao).match(/[\p{L}]{4,}/gu) ?? [];
   const faltam = [];
   for (const original of originais) {
-    const [w] = palavrasDe(original);
+    const [w] = palavrasDe(original, extras);
     if (w && !oficiais.has(w) && !faltam.some((f) => palavrasDe(f)[0] === w)) {
       faltam.push(original.toLowerCase());
     }

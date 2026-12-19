@@ -86,8 +86,16 @@ describe("lerNfe()", () => {
         unidade: "UN",
         origem: "0",
         cstIcms: "00",
+        cstIbsCbs: null,
+        cClassTrib: null,
       },
     ]);
+  });
+
+  test("Grupo IBSCBS da reforma tributária: CST e cClassTrib", () => {
+    const ibscbs = "<IBSCBS><CST>200</CST><cClassTrib>200035</cClassTrib></IBSCBS>";
+    const nota = ler(nfe({ itens: det(1).replace("</imposto>", `${ibscbs}</imposto>`) }));
+    expect(nota.itens[0]).toMatchObject({ cstIbsCbs: "200", cClassTrib: "200035" });
   });
 
   test("Vários itens, CEST e CSOSN do Simples", () => {
@@ -184,6 +192,8 @@ describe("Utilitários", () => {
       "UN",
       "0",
       "00",
+      null,
+      null,
     ]);
   });
 });

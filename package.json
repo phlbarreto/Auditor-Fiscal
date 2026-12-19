@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "nuxt build",
-    "dev": "node infra/verificar-env.js && npm run services:up && npm run migrations:up && npm run seed:admin && npm run ncm:importar -- --opcional && npm run st:importar -- --opcional && nuxt dev",
+    "dev": "node infra/verificar-env.js && npm run services:up && npm run migrations:up && npm run seed:admin && npm run ncm:importar -- --opcional && npm run cclasstrib:importar -- --opcional && npm run lc214:importar -- --opcional && npm run st:importar -- --opcional && nuxt dev",
     "dev:nuxt": "nuxt dev",
     "generate": "nuxt generate",
     "preview": "nuxt preview",
@@ -28,7 +28,13 @@
     "ncm:importar:producao": "node infra/importar-ncm.js --producao",
     "st:importar": "node infra/importar-anexo-st.js",
     "st:importar:homolog": "node infra/importar-anexo-st.js --homolog",
-    "st:importar:producao": "node infra/importar-anexo-st.js --producao"
+    "st:importar:producao": "node infra/importar-anexo-st.js --producao",
+    "cclasstrib:importar": "node infra/importar-cclasstrib.js",
+    "cclasstrib:importar:homolog": "node infra/importar-cclasstrib.js --homolog",
+    "cclasstrib:importar:producao": "node infra/importar-cclasstrib.js --producao",
+    "lc214:importar": "node infra/importar-lc214.js",
+    "lc214:importar:homolog": "node infra/importar-lc214.js --homolog",
+    "lc214:importar:producao": "node infra/importar-lc214.js --producao"
   },
   "dependencies": {
     "@nuxtjs/tailwindcss": "6.12.2",

@@ -44,6 +44,9 @@ export interface ItemFornecedor {
   notas: number;
   ultimaNota: number;
   ultimaEmissao: string;
+  // CST e cClassTrib do IBS/CBS na nota mais recente que os informa
+  cstIbsCbs?: string | null;
+  cClassTrib?: string | null;
 }
 
 export interface ReferenciaFornecedor {
@@ -59,6 +62,8 @@ export interface ReferenciaFornecedor {
   notas: number;
   ultimaNota: number;
   ultimaEmissao: string;
+  cstIbsCbs: string | null;
+  cClassTrib: string | null;
 }
 
 // Palavras sem valor para identificar o produto (embalagem, unidade)
@@ -221,6 +226,8 @@ function referencia(
     notas: item.notas,
     ultimaNota: item.ultimaNota,
     ultimaEmissao: item.ultimaEmissao,
+    cstIbsCbs: item.cstIbsCbs ?? null,
+    cClassTrib: item.cClassTrib ?? null,
   };
 }
 

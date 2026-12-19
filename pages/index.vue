@@ -107,6 +107,11 @@
       icon: "mdi-file-compare",
     },
     {
+      titulo: "Classificar IBS/CBS",
+      descricao: "Confere o cClassTrib de cada produto com os anexos da LC 214",
+      icon: "mdi-scale-balance",
+    },
+    {
       titulo: "Corrigir NCM",
       descricao: "Sugere o NCM pela descrição do produto",
       icon: "mdi-format-list-checks",
@@ -133,6 +138,12 @@
     {
       name: "Corrigir ICMS",
       link: ROUTES.app.icms,
+      color: "primary",
+      icon: "mdi-arrow-top-right-thick",
+    },
+    {
+      name: "Classificar IBS/CBS",
+      link: ROUTES.app.ibsCbs,
       color: "primary",
       icon: "mdi-arrow-top-right-thick",
     },

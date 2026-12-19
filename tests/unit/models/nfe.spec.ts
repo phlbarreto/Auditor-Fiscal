@@ -40,13 +40,16 @@ beforeEach(() => queryMock.mockReset());
 
 describe("nfe.salvar()", () => {
   test("Grava notas e itens num único comando, idempotente pela chave", async () => {
-    queryMock.mockResolvedValueOnce(resultado([{ novas: 1, itens: 2 }]));
+    queryMock.mockResolvedValueOnce(resultado([{ novas: 1, itens: 2, atualizados: 1 }]));
     const a = "1".repeat(44);
     const b = "2".repeat(44);
 
-    const r = await nfe.salvar([nota(a, [item(1), item(2)]), nota(b)], "u1");
+    const r = await nfe.salvar(
+      [nota(a, [item(1), item(2)]), nota(b, [{ ...item(1), cstIbsCbs: "000", cClassTrib: "000001" }])],
+      "u1",
+    );
 
-    expect(r).toEqual({ novas: 1, existentes: 1, itens: 2 });
+    expect(r).toEqual({ novas: 1, existentes: 1, itens: 2, atualizados: 1 });
     expect(queryMock).toHaveBeenCalledTimes(1);
     const [sql, params] = queryMock.mock.calls[0];
     expect(sql).toContain("ON CONFLICT (chave) DO NOTHING");
@@ -57,6 +60,10 @@ describe("nfe.salvar()", () => {
     expect(params[12]).toEqual([a, a, b]);
     expect(params[13]).toEqual([1, 2, 1]);
     expect(params[18]).toEqual(["02011000", "02011000", "02011000"]);
+    // CST e cClassTrib do IBS/CBS: gravados nos itens novos e completados nos já gravados
+    expect(params[25]).toEqual([null, null, "000"]);
+    expect(params[26]).toEqual([null, null, "000001"]);
+    expect(sql).toContain("t.cclasstrib IS NULL AND v.cclasstrib IS NOT NULL");
   });
 
   test("Chave repetida no mesmo envio conta uma vez", async () => {
@@ -124,6 +131,8 @@ describe("nfe.itensAgrupados()", () => {
         notas: 3,
         ultimaNota: 150,
         ultimaEmissao: "2026-06-25T17:57:00.000Z",
+        cstIbsCbs: null,
+        cClassTrib: null,
       },
     ]);
     expect(queryMock.mock.calls[0][0]).toContain("GROUP BY n.emitente_documento, i.codigo, i.ncm");

@@ -13,7 +13,7 @@
           <p class="text-body-2 text-medium-emphasis mt-2">
             Só NF-e modelo 55 autorizadas (com protocolo). Eventos, notas
             emitidas pelo próprio cliente e notas repetidas são descartados.
-            Reimportar o mesmo XML não duplica nada.
+            Reimportar o mesmo XML não duplica nada (e completa o CST e o cClassTrib do IBS/CBS de notas gravadas antes dessa leitura).
           </p>
         </v-card-item>
 
@@ -204,6 +204,7 @@
     { title: "NCM", key: "ncm", width: 170 },
     { title: "CFOP", key: "cfop", width: 70 },
     { title: "CST", key: "cstIcms", width: 60 },
+    { title: "cClassTrib", key: "cClassTrib", width: 90 },
   ];
 
   const destinatarios = computed(() => listarDestinatarios(notas.value));
@@ -349,7 +350,7 @@
 
     salvando.value = true;
     processando.value = true;
-    const total = { novas: 0, existentes: 0, itens: 0 };
+    const total = { novas: 0, existentes: 0, itens: 0, atualizados: 0 };
     let enviadas = 0;
     try {
       for (const bloco of chunkArray(lote, NOTAS_POR_ENVIO)) {
@@ -362,10 +363,14 @@
         total.novas += r.novas;
         total.existentes += r.existentes;
         total.itens += r.itens;
+        total.atualizados += r.atualizados ?? 0;
         enviadas += bloco.length;
       }
       $toast.success(
-        `${total.novas} nota(s) nova(s) com ${total.itens} itens; ${total.existentes} já estava(m) na base.`,
+        `${total.novas} nota(s) nova(s) com ${total.itens} itens; ${total.existentes} já estava(m) na base.` +
+          (total.atualizados
+            ? ` ${total.atualizados} item(ns) já gravado(s) ganharam o CST/cClassTrib do IBS/CBS.`
+            : ""),
       );
     } catch (error: any) {
       const erros = error?.data?.data?.erros;

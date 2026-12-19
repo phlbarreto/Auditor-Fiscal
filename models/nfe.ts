@@ -6,6 +6,8 @@ export interface ResultadoImportacao {
   novas: number;
   existentes: number;
   itens: number;
+  // itens de notas já gravadas que ganharam o CST/cClassTrib do IBS/CBS
+  atualizados: number;
 }
 
 export interface ResumoBase {
@@ -20,7 +22,8 @@ export interface ResumoBase {
 
 // Grava as notas e os itens num único comando (atômico). A chave de acesso é
 // a identidade da nota: reimportar o mesmo XML não duplica nada, e os itens
-// só entram para as notas que acabaram de ser criadas
+// só entram para as notas que acabaram de ser criadas. Itens de notas já
+// gravadas antes da leitura do grupo IBSCBS ganham o CST e o cClassTrib
 async function salvar(notas: NotaValidada[], usuarioId: string): Promise<ResultadoImportacao> {
   const itens = notas.flatMap((n) => n.itens.map((i) => ({ chave: n.chave, ...i })));
   const coluna = <T, R>(lista: T[], f: (x: T) => R) => lista.map(f);
@@ -44,20 +47,31 @@ async function salvar(notas: NotaValidada[], usuarioId: string): Promise<Resulta
      itens AS (
        INSERT INTO nfe_itens (
          chave, n_item, codigo, gtin, gtin_trib, descricao, ncm, cest,
-         extipi, cfop, unidade, origem, cst_icms
+         extipi, cfop, unidade, origem, cst_icms, cst_ibs_cbs, cclasstrib
        )
        SELECT i.*
        FROM unnest(
          $13::text[], $14::smallint[], $15::text[], $16::text[], $17::text[],
          $18::text[], $19::text[], $20::text[], $21::text[], $22::text[],
-         $23::text[], $24::text[], $25::text[]
+         $23::text[], $24::text[], $25::text[], $26::text[], $27::text[]
        ) AS i(chave, n_item, codigo, gtin, gtin_trib, descricao, ncm, cest,
-              extipi, cfop, unidade, origem, cst_icms)
+              extipi, cfop, unidade, origem, cst_icms, cst_ibs_cbs, cclasstrib)
        WHERE i.chave IN (SELECT chave FROM novas)
+       RETURNING 1
+     ),
+     atualizados AS (
+       UPDATE nfe_itens t
+       SET cst_ibs_cbs = v.cst_ibs_cbs, cclasstrib = v.cclasstrib
+       FROM unnest($13::text[], $14::smallint[], $26::text[], $27::text[])
+         AS v(chave, n_item, cst_ibs_cbs, cclasstrib)
+       WHERE t.chave = v.chave AND t.n_item = v.n_item
+         AND t.cclasstrib IS NULL AND v.cclasstrib IS NOT NULL
+         AND v.chave NOT IN (SELECT chave FROM novas)
        RETURNING 1
      )
      SELECT (SELECT count(*) FROM novas)::int AS novas,
-            (SELECT count(*) FROM itens)::int AS itens`,
+            (SELECT count(*) FROM itens)::int AS itens,
+            (SELECT count(*) FROM atualizados)::int AS atualizados`,
     [
       coluna(notas, (n) => n.chave),
       coluna(notas, (n) => n.serie),
@@ -84,13 +98,15 @@ async function salvar(notas: NotaValidada[], usuarioId: string): Promise<Resulta
       coluna(itens, (i) => i.unidade),
       coluna(itens, (i) => i.origem),
       coluna(itens, (i) => i.cstIcms),
+      coluna(itens, (i) => i.cstIbsCbs ?? null),
+      coluna(itens, (i) => i.cClassTrib ?? null),
     ],
   );
 
-  const { novas, itens: itensGravados } = result.rows[0];
+  const { novas, itens: itensGravados, atualizados } = result.rows[0];
   // Chaves repetidas no mesmo envio contam uma vez
   const distintas = new Set(notas.map((n) => n.chave)).size;
-  return { novas, existentes: distintas - novas, itens: itensGravados };
+  return { novas, existentes: distintas - novas, itens: itensGravados, atualizados };
 }
 
 async function resumo(): Promise<ResumoBase> {
@@ -128,7 +144,11 @@ async function itensAgrupados(): Promise<ItemFornecedor[]> {
             (array_agg(i.descricao ORDER BY n.emissao DESC))[1] AS descricao,
             count(DISTINCT i.chave)::int AS notas,
             (array_agg(n.numero ORDER BY n.emissao DESC))[1] AS ultima_nota,
-            max(n.emissao) AS ultima_emissao
+            max(n.emissao) AS ultima_emissao,
+            (array_agg(i.cst_ibs_cbs ORDER BY n.emissao DESC)
+               FILTER (WHERE i.cclasstrib IS NOT NULL))[1] AS cst_ibs_cbs,
+            (array_agg(i.cclasstrib ORDER BY n.emissao DESC)
+               FILTER (WHERE i.cclasstrib IS NOT NULL))[1] AS cclasstrib
      FROM nfe_itens i
      JOIN nfe_notas n USING (chave)
      GROUP BY n.emitente_documento, i.codigo, i.ncm`,
@@ -143,6 +163,8 @@ async function itensAgrupados(): Promise<ItemFornecedor[]> {
     notas: r.notas,
     ultimaNota: r.ultima_nota,
     ultimaEmissao: new Date(r.ultima_emissao).toISOString(),
+    cstIbsCbs: r.cst_ibs_cbs ?? null,
+    cClassTrib: r.cclasstrib ?? null,
   }));
 }
 

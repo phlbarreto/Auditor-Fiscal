@@ -27,6 +27,8 @@ const itemSchema = z.object({
   unidade: opcional(6),
   origem: opcional(1),
   cstIcms: opcional(3),
+  cstIbsCbs: digitos(3, 3, "CST do IBS/CBS").nullish().transform((v) => v ?? null),
+  cClassTrib: digitos(6, 6, "cClassTrib").nullish().transform((v) => v ?? null),
 });
 
 const notaSchema = z.object({

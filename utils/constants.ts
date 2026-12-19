@@ -16,9 +16,11 @@ export const ROUTES = {
     nfeImportar: `${apiBase}/nfe/importar`,
     nfeResumo: `${apiBase}/nfe/resumo`,
     stAnexo: `${apiBase}/st/anexo`,
+    ibsCbsTabelas: `${apiBase}/ibs-cbs/tabelas`,
   },
   app: {
     icms: "/corrigir-icms",
+    ibsCbs: "/classificar-ibs-cbs",
     ncm: "/corrigir-ncm",
     validarNcm: "/validar-ncm",
     xml: "/importar-xml",

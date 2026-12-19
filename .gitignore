@@ -23,10 +23,12 @@ logs
 .env.*
 !.env.example
 
-# Dados de trabalho (planilhas e XMLs de clientes, Tabela NCM do Siscomex, Anexo 1 da SEFAZ): não versionar
+# Dados de trabalho (planilhas e XMLs de clientes, Tabela NCM do Siscomex, Anexo 1 da SEFAZ, cClassTrib, LC 214): não versionar
 /assets/*.xlsx
 /assets/*.xls
 /assets/*.json
 /assets/*.xml
 /assets/*.pdf
+/assets/*.htm
+/assets/*.html
 /assets/xml/
