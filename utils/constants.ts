@@ -169,7 +169,7 @@ export const colunasFornecedores = [
   "FOR_BAI",
   "FOR_CID",
   "FOR_EST",
-  "FOR_IE",
+  "FOR_INSC", // inscrição estadual (a coluna FOR_IE não existe na DSIAF009)
   "FOR_CEL",
   "FOR_FONE",
   "FOR_MAIL",
