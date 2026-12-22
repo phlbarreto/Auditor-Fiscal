@@ -4,19 +4,15 @@
   </div>
 
   <div class="mx-8 my-4" v-if="tabelaSelecionada">
-    <FileInputExcelFdb @on-click="onClick">
-      <div>
-        <v-checkbox v-model="checkboxDeletar"
-          :label="`Deletar ${tabelaSelecionada} existentes? ${checkboxDeletar ? 'Sim' : 'Não'}`"></v-checkbox>
-      </div>
-    </FileInputExcelFdb>
+    <!-- A opção de apagar os registros existentes antes do cadastro está desativada até
+         o DELETE rodar na mesma transação dos inserts (ROADMAP.md na raiz do workspace,
+         itens 0.5 e 3.2); a API Firebird recusa deletar: true. -->
+    <FileInputExcelFdb @on-click="onClick" />
 
     <div v-if="colunasBanco.includes(contexto.key)" class="my-4 text-gray-300">
       <p>
         Certifique que os codigos enviados não existam no banco de dados.
-        Códigos duplicados não serão aceitos. Para resolver isso, marque o
-        checkbox para deletar os
-        {{ tabelaSelecionada }} existentes.
+        Códigos duplicados não serão aceitos.
       </p>
     </div>
   </div>
