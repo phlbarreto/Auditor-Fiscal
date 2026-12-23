@@ -1,3 +1,7 @@
+import type { ContratoFdb, ModoFdb, OcorrenciasFdb, RecursoFdb, ValidacaoFdb } from "~/interface/recurso";
+
+// API Firebird (api-fdb), contrato 3.0: a planilha inteira vai numa requisição e é gravada
+// numa única transação. Antes de gravar, a simulação (/validar) mostra erros e avisos.
 export const useApiFDB = () => {
   const { $toast } = useNuxtApp();
 
@@ -9,6 +13,11 @@ export const useApiFDB = () => {
     colunasBanco,
     payloadFDB,
     apiFdbOnline,
+    recursos,
+    recursoSelecionado,
+    contrato,
+    ocorrencias,
+    dialogOcorrencias,
   } = storeToRefs(mainStore);
 
   const apiTest = async (exibeToastSucesso = true) => {
@@ -49,78 +58,103 @@ export const useApiFDB = () => {
     }
   };
 
-  const updateRecurso = async (
-    payload: any[],
-    colunas: string[],
-    recurso: string,
-    alvo: string,
-  ) => {
-    loading.value = true;
-
-    const blocos = chunkArray(payload, 200);
+  const carregarRecursos = async () => {
     try {
-      let totalAtualizado = 0;
-      let chamadaApi = 1;
-      for (const bloco of blocos) {
-        const response = await $fetch<{ sucesso: string; total: number }>(
-          `${ROUTES.apiFDB.atualizarRecurso}/${recurso}`,
-          {
-            method: "PATCH",
-            body: {
-              payload: bloco.filter((b) => b),
-              colunas,
-              call: chamadaApi,
-            },
-          },
-        );
-        totalAtualizado += response.total;
-        chamadaApi++;
+      const resposta = await $fetch<{ recursos: RecursoFdb[] }>(ROUTES.apiFDB.recursos);
+      recursos.value = resposta.recursos;
+    } catch (error) {
+      tratarErro(error);
+    }
+  };
+
+  const carregarContrato = async (recurso: string) => {
+    try {
+      contrato.value = await $fetch<ContratoFdb>(`${ROUTES.apiFDB.recursos}/${recurso}`);
+    } catch (error) {
+      contrato.value = undefined;
+      tratarErro(error);
+    }
+  };
+
+  const corpo = () => ({ colunas: colunasBanco.value, linhas: payloadFDB.value });
+
+  function mostrarOcorrencias(titulo: string, dados: OcorrenciasFdb, confirmar?: ModoFdb) {
+    ocorrencias.value = {
+      titulo,
+      erros: dados.erros ?? [],
+      totalErros: dados.totalErros ?? dados.erros?.length ?? 0,
+      avisos: dados.avisos ?? [],
+      totalAvisos: dados.totalAvisos ?? dados.avisos?.length ?? 0,
+      confirmar,
+    };
+    dialogOcorrencias.value = true;
+  }
+
+  function tratarErro(error: any) {
+    const dados = error?.data;
+    if (dados?.erros) {
+      if (dados.contexto) console.error("Contexto: ", dados.contexto);
+      mostrarOcorrencias(dados.message ?? "Nada foi gravado", dados);
+      return;
+    }
+    if (error?.name === "FetchError" && !error.response) {
+      $toast.error("Sem comunicação com a API");
+      infoApiFdbDialog.value = true;
+      apiFdbOnline.value = false;
+      return;
+    }
+    $toast.error(dados?.message ?? "Erro inesperado na comunicação com a API Firebird.");
+  }
+
+  async function gravar(modo: ModoFdb) {
+    const nome = contrato.value?.nome ?? "registros";
+    const resposta = await $fetch<{ inseridos?: number; alterados?: number; naoEncontrados?: number }>(
+      `${ROUTES.apiFDB.recursos}/${recursoSelecionado.value}`,
+      { method: modo === "inserir" ? "POST" : "PATCH", body: corpo() },
+    );
+    if (modo === "inserir") {
+      $toast.success(`Total de ${resposta.inseridos} ${nome} cadastrados!`);
+    } else {
+      const ignorados = resposta.naoEncontrados ? ` (${resposta.naoEncontrados} código(s) não encontrado(s))` : "";
+      $toast.success(`Total de ${resposta.alterados} ${nome} atualizados!${ignorados}`);
+    }
+    clearData();
+  }
+
+  // Simula; sem erros nem avisos, grava. Com avisos, pede confirmação no diálogo.
+  const processar = async (modo: ModoFdb) => {
+    if (!recursoSelecionado.value) return;
+    loading.value = true;
+    try {
+      const validacao = await $fetch<ValidacaoFdb>(
+        `${ROUTES.apiFDB.recursos}/${recursoSelecionado.value}/validar`,
+        { method: "POST", body: { modo, ...corpo() } },
+      );
+      if (!validacao.valido) {
+        mostrarOcorrencias("A planilha tem erros; nada foi gravado", validacao);
+        return;
       }
-      $toast.success(`Total de ${totalAtualizado} ${alvo} atualizados!`);
-      clearData();
-    } catch (error: any) {
-      $toast.error(error.data.message);
+      if (validacao.totalAvisos) {
+        mostrarOcorrencias("Confira os avisos antes de gravar", validacao, modo);
+        return;
+      }
+      await gravar(modo);
+    } catch (error) {
+      tratarErro(error);
     } finally {
       loading.value = false;
     }
   };
 
-  const createRecurso = async (
-    payload: any[],
-    colunas: string[],
-    deletar: boolean,
-    recurso: string,
-    alvo: string,
-  ) => {
+  const confirmarGravacao = async () => {
+    const modo = ocorrencias.value?.confirmar;
+    dialogOcorrencias.value = false;
+    if (!modo) return;
+    loading.value = true;
     try {
-      loading.value = true;
-      const blocos = chunkArray(payload, 200);
-
-      let totalAtualizado = 0;
-      let chamadaApi = 1;
-      let deletarRecurso = deletar;
-      for (const bloco of blocos) {
-        const response = await $fetch<{ sucesso: string; total: number }>(
-          `${ROUTES.apiFDB.inserirRecurso}/${recurso}`,
-          {
-            method: "POST",
-            body: {
-              payload: bloco.filter((b) => b),
-              colunas,
-              deletar: deletarRecurso,
-              call: chamadaApi,
-            },
-          },
-        );
-        totalAtualizado += response.total;
-        chamadaApi++;
-        if (deletar) deletarRecurso = false;
-      }
-      $toast.success(`Total de ${totalAtualizado} ${alvo} cadastrados!`);
-      clearData();
-    } catch (error: any) {
-      $toast.error(error.data.message);
-      console.error("Contexto: ", error.data.context)
+      await gravar(modo);
+    } catch (error) {
+      tratarErro(error);
     } finally {
       loading.value = false;
     }
@@ -132,5 +166,5 @@ export const useApiFDB = () => {
     payloadFDB.value = [];
   }
 
-  return { apiTest, updateRecurso, createRecurso };
+  return { apiTest, carregarRecursos, carregarContrato, processar, confirmarGravacao, clearData };
 };

@@ -1,4 +1,5 @@
 <template>
+  <DialogOcorrenciasFdb />
   <div class="w-75 mx-auto mt-3">
     <v-card class="text-center position-relative">
       <BtnInfo />
@@ -16,9 +17,9 @@
   </div>
 </template>
 <script setup lang="ts">
-  const { apiTest } = useApiFDB();
+  const { apiTest, carregarRecursos } = useApiFDB();
 
   onMounted(async () => {
-    await apiTest();
+    if (await apiTest()) await carregarRecursos();
   });
 </script>

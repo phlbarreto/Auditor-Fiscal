@@ -1,41 +1,35 @@
 <template>
-  <div class="mx-8 my-4">
-    <Select v-model="tabelaSelecionada" :items="tabelasFdb" label="Selecione o recurso" />
-  </div>
+  <SeletorRecursoFdb />
 
-  <div class="mx-8 my-4" v-if="tabelaSelecionada">
-    <!-- A opção de apagar os registros existentes antes do cadastro está desativada até
-         o DELETE rodar na mesma transação dos inserts (ROADMAP.md na raiz do workspace,
-         itens 0.5 e 3.2); a API Firebird recusa deletar: true. -->
+  <div class="mx-8 my-4" v-if="contrato">
     <FileInputExcelFdb @on-click="onClick" />
 
-    <div v-if="colunasBanco.includes(contexto.key)" class="my-4 text-gray-300">
+    <div class="my-4 text-gray-300">
       <p>
-        Certifique que os codigos enviados não existam no banco de dados.
-        Códigos duplicados não serão aceitos.
+        A planilha precisa da coluna <strong>{{ contrato.chave }}</strong>. Códigos que já
+        existem no banco ou que se repetem na planilha são recusados, e nada é gravado.
       </p>
+      <p v-if="padroes">Preenchidos automaticamente quando vierem vazios: {{ padroes }}.</p>
     </div>
   </div>
 </template>
 <script setup lang="ts">
   const { validColumnsFDB } = useRecurso();
+  const { apiTest, processar } = useApiFDB();
   const mainStore = useMainStore();
-  const {
-    contexto,
-    colunasBanco,
-    tabelaSelecionada,
-    dialogDeletarRecurso,
-    checkboxDeletar,
-  } = storeToRefs(mainStore);
+  const { contrato } = storeToRefs(mainStore);
 
-  const emit = defineEmits(["processarCadastro"]);
+  const padroes = computed(
+    () =>
+      contrato.value?.colunas
+        .filter((c) => c.padraoNoCadastro)
+        .map((c) => `${c.nome} (${c.padraoNoCadastro})`)
+        .join(", ") ?? "",
+  );
 
-  const onClick = () => {
-    if (checkboxDeletar.value) {
-      if (!validColumnsFDB()) return;
-      dialogDeletarRecurso.value = true;
-    } else {
-      emit("processarCadastro");
-    }
+  const onClick = async () => {
+    if (!validColumnsFDB()) return;
+    if (!(await apiTest(false))) return;
+    await processar("inserir");
   };
 </script>

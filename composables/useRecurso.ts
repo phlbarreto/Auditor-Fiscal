@@ -2,43 +2,35 @@ export const useRecurso = () => {
   const { $toast } = useNuxtApp();
 
   const mainStore = useMainStore();
-  const { colunasBanco, payloadFDB, tabelaSelecionada, contexto } =
-    storeToRefs(mainStore);
+  const { colunasBanco, payloadFDB, recursoSelecionado, contrato } = storeToRefs(mainStore);
 
-  const invalidColumns = (colunas: string[], contexto: ComputedRef) => {
-    let error = false;
-    colunas.forEach((col) => {
-      if (!isNaN(Number(col))) {
-        $toast.error(
-          "Colunas do banco de dados deve ser informada na primeira linha do excel",
-        );
-        error = true;
-      }
+  // Confere o cabeçalho da planilha contra o contrato da tabela (GET /recursos/:recurso).
+  // A API confere de novo; aqui é só para avisar já no carregamento do arquivo.
+  const invalidColumns = (colunas: string[]) => {
+    if (colunas.some((col) => !isNaN(Number(col)))) {
+      $toast.error("Colunas do banco de dados deve ser informada na primeira linha do excel");
+      return true;
+    }
 
-      if (!contexto.value.colunas.includes(col.toUpperCase())) {
-        $toast.error(
-          `Coluna '${col}' inexistente para a tabela ${tabelaSelecionada.value}, Verifique e importe novamente!`,
-        );
-        error = true;
-      }
-    });
-
-    return error;
+    const aceitas = new Set(contrato.value?.colunas.map((c) => c.nome) ?? []);
+    const invalidas = colunas.filter((col) => !aceitas.has(col.toUpperCase()));
+    if (invalidas.length) {
+      $toast.error(
+        `Coluna(s) ${invalidas.join(", ")} não existe(m) na tabela ${contrato.value?.nome ?? ""} ou não pode(m) ser gravada(s). Verifique e importe novamente!`,
+      );
+      return true;
+    }
+    return false;
   };
 
   const validColumnsFDB = () => {
-    if (!colunasBanco.value.length || !payloadFDB.value.length) {
-      $toast.error("É necessário informar uma base em excel");
-      return false;
-    }
-
-    if (!tabelaSelecionada.value) {
+    if (!recursoSelecionado.value) {
       $toast.error("É necessário informar a tabela alvo!");
       return false;
     }
 
-    if (!colunasBanco.value.length) {
-      $toast.error("Informe as colunas na primeira linha do Excel!");
+    if (!colunasBanco.value.length || !payloadFDB.value.length) {
+      $toast.error("É necessário informar uma base em excel");
       return false;
     }
 
