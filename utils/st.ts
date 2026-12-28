@@ -412,7 +412,8 @@ export function montarRelatorioIcms(
     ]),
   ];
 
-  // Só as aceitas, com as colunas do Siafw (números como na exportação)
+  // Só as aceitas, com as colunas do Siafw. CST/CSOSN em texto com os zeros, como o
+  // Siafw grava (PRO_ST2 "060"): número na planilha perderia o zero à esquerda.
   const aceitas = linhas.filter((l) => l.situacao === "diverge" && l.decisao === "aceito");
   const siafw: Celula[][] = [
     [
@@ -423,7 +424,7 @@ export function montarRelatorioIcms(
     ].map((t) => celula(t, true)),
     ...aceitas.map((l) => [
       celula(codigoSiafw(l.codigo)),
-      celula(l.esperado!.tributacao),
+      celula(formatarTributacao(l.esperado!.tributacao, regime)),
       ...(colunas.cfop ? [celula(l.esperado!.cfop)] : []),
       ...(colunas.aliquota ? [celula(l.esperado!.aliquota)] : []),
     ]),

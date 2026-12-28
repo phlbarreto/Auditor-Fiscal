@@ -101,7 +101,7 @@ describe("Correção do ICMS (/corrigir-icms)", () => {
     const siafw = abas[3].map((l: any[]) => l.map((c) => c?.value ?? null));
     expect(siafw).toEqual([
       ["PRO_COD", "PRO_CSO", "CFOP_CODSN"],
-      [324, 500, null],
+      [324, "500", null],
     ]);
   });
 });

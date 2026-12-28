@@ -1,5 +1,15 @@
 import { defineStore } from "pinia";
-import type { Tabela } from "~/interface/recurso";
+import type { ContratoFdb, ModoFdb, OcorrenciasFdb, RecursoFdb } from "~/interface/recurso";
+
+// Ocorrências mostradas no diálogo depois da simulação ou de uma gravação recusada
+export interface PainelOcorrencias extends OcorrenciasFdb {
+  titulo: string;
+  // simulação sem erros mas com avisos (ou substituição): o usuário pode confirmar a gravação
+  confirmar?: ModoFdb;
+  rotuloConfirmar?: string;
+  // texto extra acima da tabela (ex.: o que a substituição vai apagar)
+  descricao?: string;
+}
 
 export const useMainStore = defineStore("main", () => {
   const loading = ref(false);
@@ -8,32 +18,14 @@ export const useMainStore = defineStore("main", () => {
   const baseExcelFile = ref<File>();
   const colunasBanco = ref<string[]>([]);
   const payloadFDB = ref<any[]>([]);
-  const tabelaSelecionada = ref<Tabela>();
-  const dialogDeletarRecurso = ref(false);
-  const checkboxDeletar = ref(false);
   const apiFdbOnline = ref(false);
 
-  const contexto = computed(() => {
-    const options = {
-      produtos: {
-        tabela: "DSIAF006",
-        colunas: colunasProdutos,
-        key: "PRO_COD",
-      },
-      clientes: {
-        tabela: "DSIAF010",
-        colunas: colunasClientes,
-        key: "CLI_COD",
-      },
-      fornecedores: {
-        tabela: "DSIAF009",
-        colunas: colunasFornecedores,
-        key: "FOR_COD",
-      },
-    };
-
-    return options[tabelaSelecionada.value as Tabela];
-  });
+  // Contrato 3.0: tabelas e colunas vêm da API Firebird
+  const recursos = ref<RecursoFdb[]>([]);
+  const recursoSelecionado = ref<string>();
+  const contrato = ref<ContratoFdb>();
+  const ocorrencias = ref<PainelOcorrencias>();
+  const dialogOcorrencias = ref(false);
 
   return {
     loading,
@@ -42,10 +34,11 @@ export const useMainStore = defineStore("main", () => {
     baseExcelFile,
     colunasBanco,
     payloadFDB,
-    tabelaSelecionada,
-    contexto,
-    dialogDeletarRecurso,
-    checkboxDeletar,
     apiFdbOnline,
+    recursos,
+    recursoSelecionado,
+    contrato,
+    ocorrencias,
+    dialogOcorrencias,
   };
 });

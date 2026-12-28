@@ -22,8 +22,7 @@
   const { invalidColumns } = useRecurso();
 
   const mainStore = useMainStore();
-  const { baseExcelFile, colunasBanco, payloadFDB, loading, contexto } =
-    storeToRefs(mainStore);
+  const { baseExcelFile, colunasBanco, payloadFDB, loading } = storeToRefs(mainStore);
 
   const emit = defineEmits(["onClick"]);
   const onClick = () => emit("onClick");
@@ -34,7 +33,7 @@
       col.toUpperCase(),
     );
 
-    if (invalidColumns(colunas, contexto)) {
+    if (invalidColumns(colunas)) {
       baseExcelFile.value = undefined;
       return;
     }

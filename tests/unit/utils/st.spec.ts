@@ -227,7 +227,7 @@ describe("Relatório", () => {
 
     expect(valores(r.siafw)).toEqual([
       ["PRO_COD", "PRO_CSO", "CFOP_CODSN"],
-      [324, 500, "5.405"],
+      [324, "500", "5.405"],
     ]);
   });
 });
