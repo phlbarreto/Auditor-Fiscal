@@ -25,9 +25,6 @@
   </div>
 </template>
 <script setup lang="ts">
-  definePageMeta({
-    middleware: "auth",
-  });
   const { apiTest, createRecurso } = useApiFDB();
   const { validColumnsFDB } = useRecurso();
   const mainStore = useMainStore();

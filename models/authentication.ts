@@ -1,19 +1,14 @@
 import user from "./user";
-import type { AuthenticatedUser, RegisteredUser } from "~/interface/user";
+import type { Credenciais, RegisteredUser } from "~/interface/user";
 import { NotFoundError, UnauthorizedError } from "~/infra/errors";
 import { comparePassword } from "./password";
 
 const getAuthenticatedUser = async (
-  providedUser: RegisteredUser,
-): Promise<AuthenticatedUser> => {
-  try {
-    const storedUser = await findOneByEmail(providedUser.email);
-    await validatePassword(providedUser.password, storedUser.password);
-    return storedUser;
-  } catch (error) {
-    console.error("Erro fazer login: ", error);
-    throw error;
-  }
+  providedUser: Credenciais,
+): Promise<RegisteredUser> => {
+  const storedUser = await findOneByEmail(providedUser.email);
+  await validatePassword(providedUser.password, storedUser.password);
+  return storedUser;
 
   async function findOneByEmail(providedEmail: string) {
     let storedUser;

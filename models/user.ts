@@ -1,26 +1,29 @@
 import { query } from "~/infra/database";
-import { NotFoundError } from "~/infra/errors";
+import { NotFoundError, ValidationError } from "~/infra/errors";
 import type { NewUser, RegisteredUser } from "~/interface/user";
 
-const create = async (userObjectValue: NewUser) => {
-  try {
-    const newUser = await runInsertQuery(userObjectValue);
-    return newUser;
+// Violação de UNIQUE no Postgres
+const UNIQUE_VIOLATION = "23505";
 
-    async function runInsertQuery(userObjectValue: NewUser) {
-      const { email, name, hashedPassword } = userObjectValue;
-      const result = await query(
-        `INSERT INTO
-            users (name, email, password)
-        VALUES 
-            ($1, $2, $3)
-        RETURNING id, name, email;`,
-        [name, email, hashedPassword],
-      );
-      return result.rows[0];
-    }
+const create = async (userObjectValue: NewUser) => {
+  const { email, name, hashedPassword } = userObjectValue;
+  try {
+    const result = await query(
+      `INSERT INTO
+          users (name, email, password)
+      VALUES
+          ($1, $2, $3)
+      RETURNING id, name, email;`,
+      [name, email, hashedPassword],
+    );
+    return result.rows[0];
   } catch (error) {
-    console.error("Erro ao criar usuário: ", error);
+    if ((error as { code?: string })?.code === UNIQUE_VIOLATION) {
+      throw new ValidationError({
+        message: "Este email já está cadastrado.",
+        action: "Utilize outro email para o cadastro.",
+      });
+    }
     throw error;
   }
 };
@@ -53,7 +56,7 @@ const findOneByEmail = async (email: string): Promise<RegisteredUser> => {
   }
 };
 
-const findOneById = async (id: string) => {
+const findOneById = async (id: string): Promise<RegisteredUser> => {
   const userFound = await runSelectQuery(id);
   return userFound;
 

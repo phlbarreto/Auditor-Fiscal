@@ -10,18 +10,19 @@ export const ROUTES = {
     fetchUser: `${apiBase}/user`,
     produtos: `${apiBase}/produtos`,
     apiFDBStatus: `${apiBase}/fdb/status`,
-  },
-  url: {
-    users: "/users",
-    login: "/login",
-    logout: "/logout",
-    user: "/user",
-    produtos: "/produtos",
-    apiFDBStatus: "/fdb/status",
+    ncmValidar: `${apiBase}/ncm/validar`,
+    ncm: `${apiBase}/ncm`,
+    ncmReferencias: `${apiBase}/ncm/referencias`,
+    nfeImportar: `${apiBase}/nfe/importar`,
+    nfeResumo: `${apiBase}/nfe/resumo`,
+    stAnexo: `${apiBase}/st/anexo`,
+    ibsCbsTabelas: `${apiBase}/ibs-cbs/tabelas`,
   },
   app: {
     icms: "/corrigir-icms",
+    ibsCbs: "/classificar-ibs-cbs",
     ncm: "/corrigir-ncm",
+    validarNcm: "/validar-ncm",
     xml: "/importar-xml",
     atualizarRecurso: "/siafw/atualizar",
     inserirRecurso: "/siafw/cadastrar",
@@ -33,13 +34,13 @@ export const ROUTES = {
   },
 };
 
-export const protectedRoutes = [
-  "/corrigir-icms",
-  "/corrigir-ncm",
-  "/importar-xml",
-  "/siafw/cadastrar",
-  "/siafw/atualizar",
-];
+// Permissões (coluna users.features)
+export const PERMISSOES = {
+  // Administração do site: cadastrar usuários
+  admSite: "adm_site",
+  // Ferramentas fiscais: corrigir ICMS, corrigir NCM e importar XML
+  fiscal: "fiscal",
+} as const;
 
 export const colunasProdutos = [
   "PRO_COD",

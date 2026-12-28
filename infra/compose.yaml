@@ -1,0 +1,28 @@
+# Postgres local de desenvolvimento (npm run services:up).
+# `name` fixo: sem ele o projeto se chamaria "infra" (nome da pasta) e
+# colidiria com o compose do expedição, que também fica em infra/.
+name: auditor-fiscal
+
+services:
+  database:
+    container_name: postgres-auditor
+    image: postgres:18-alpine3.22
+    environment:
+      # Credenciais só de desenvolvimento local
+      POSTGRES_DB: auditor_local
+      POSTGRES_USER: auditor
+      POSTGRES_PASSWORD: auditor_local
+    ports:
+      # 5432 fica livre para o postgres-expedicao
+      - "5433:5432"
+    volumes:
+      # Postgres 18: o volume vai em /var/lib/postgresql (não mais em .../data)
+      - dados:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U auditor -d auditor_local"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  dados:
