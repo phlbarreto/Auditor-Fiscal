@@ -126,6 +126,45 @@ describe("useApiFDB.processar", () => {
   });
 });
 
+describe("modos da Fase 3", () => {
+  test("inserir ou atualizar usa PUT e envia o e-mail do usuário para a auditoria", async () => {
+    prepararStore();
+    useUserStore().user = { id: "1", name: "Fiscal", email: "fiscal@empresa.com", features: ["fiscal"] };
+    fetchMock
+      .mockResolvedValueOnce(validacao({ modo: "inserirOuAtualizar", inserir: 1, alterar: 1 }))
+      .mockResolvedValueOnce({ total: 2, inseridos: 1, alterados: 1, auditoria: "a.json", avisos: [], totalAvisos: 0 });
+
+    await useApiFDB().processar("inserirOuAtualizar");
+
+    expect(fetchMock.mock.calls[0][1].body).toMatchObject({ modo: "inserirOuAtualizar", usuario: "fiscal@empresa.com" });
+    expect(fetchMock.mock.calls[1][0]).toBe("http://localhost:2610/recursos/DSIAF006");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "PUT", body: { usuario: "fiscal@empresa.com" } });
+    useUserStore().user = undefined;
+  });
+
+  test("substituir sempre pede confirmação, mostrando quantos serão apagados", async () => {
+    const store = prepararStore();
+    fetchMock
+      .mockResolvedValueOnce(validacao({ modo: "substituir", inserir: 2, removerAtuais: 6552 }))
+      .mockResolvedValueOnce({ total: 2, inseridos: 2, alterados: 0, removidos: 6552, backup: "x.fbk", auditoria: "a.json", avisos: [], totalAvisos: 0 });
+
+    const api = useApiFDB();
+    await api.processar("substituir");
+
+    expect(fetchMock).toHaveBeenCalledTimes(1); // sem avisos, mas não grava sem confirmar
+    expect(store.ocorrencias).toMatchObject({
+      titulo: "Substituir todos os produtos?",
+      confirmar: "substituir",
+      rotuloConfirmar: "Apagar e substituir",
+    });
+    expect(store.ocorrencias?.descricao).toContain("Os 6552 produtos atuais serão apagados");
+
+    await api.confirmarGravacao();
+    expect(fetchMock.mock.calls[1][0]).toBe("http://localhost:2610/recursos/DSIAF006/substituir");
+    expect(fetchMock.mock.calls[1][1]).toMatchObject({ method: "POST", body: { confirmarSubstituicao: true } });
+  });
+});
+
 describe("useRecurso.invalidColumns", () => {
   test("confere o cabeçalho contra o contrato da API", () => {
     prepararStore();

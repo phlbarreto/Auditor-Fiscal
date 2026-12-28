@@ -1,5 +1,7 @@
 // Contrato 3.0 com a API Firebird (api-fdb).
-export type ModoFdb = "inserir" | "atualizar";
+// inserir: só novos (código existente é erro) · atualizar: só existentes
+// inserirOuAtualizar: novos e existentes · substituir: apaga a tabela e cadastra a planilha
+export type ModoFdb = "inserir" | "atualizar" | "inserirOuAtualizar" | "substituir";
 
 export interface RecursoFdb {
   recurso: string; // tabela do Siafw, ex. DSIAF006
@@ -42,4 +44,19 @@ export interface ValidacaoFdb extends OcorrenciasFdb {
   linhas: number;
   inserir?: number;
   alterar?: number;
+  // substituir: quantos registros a tabela tem hoje (serão apagados)
+  removerAtuais?: number;
+}
+
+export interface GravacaoFdb {
+  total: number;
+  inseridos: number;
+  alterados: number;
+  naoEncontrados?: number;
+  removidos?: number;
+  backup?: string | null;
+  // nome do registro de auditoria (fica na máquina da API, em logs/auditoria)
+  auditoria: string;
+  avisos: OcorrenciaFdb[];
+  totalAvisos: number;
 }

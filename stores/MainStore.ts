@@ -4,8 +4,11 @@ import type { ContratoFdb, ModoFdb, OcorrenciasFdb, RecursoFdb } from "~/interfa
 // Ocorrências mostradas no diálogo depois da simulação ou de uma gravação recusada
 export interface PainelOcorrencias extends OcorrenciasFdb {
   titulo: string;
-  // simulação sem erros mas com avisos: o usuário pode confirmar a gravação
+  // simulação sem erros mas com avisos (ou substituição): o usuário pode confirmar a gravação
   confirmar?: ModoFdb;
+  rotuloConfirmar?: string;
+  // texto extra acima da tabela (ex.: o que a substituição vai apagar)
+  descricao?: string;
 }
 
 export const useMainStore = defineStore("main", () => {

@@ -8,7 +8,8 @@
         <span v-if="omitidos"> · mostrando os primeiros de cada</span>
       </v-card-subtitle>
       <v-card-text>
-        <v-table density="compact">
+        <p v-if="ocorrencias.descricao" class="mb-4">{{ ocorrencias.descricao }}</p>
+        <v-table v-if="linhas.length" density="compact">
           <thead>
             <tr>
               <th>Tipo</th>
@@ -35,10 +36,10 @@
       <v-card-actions>
         <v-btn
           v-if="ocorrencias.confirmar && !ocorrencias.totalErros"
-          color="primary"
+          :color="ocorrencias.confirmar === 'substituir' ? 'error' : 'primary'"
           variant="flat"
           @click="confirmarGravacao">
-          Gravar mesmo assim
+          {{ ocorrencias.rotuloConfirmar ?? "Gravar mesmo assim" }}
         </v-btn>
         <v-spacer />
         <v-btn variant="tonal" @click="dialogOcorrencias = false">Fechar</v-btn>
